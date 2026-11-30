@@ -1,0 +1,6 @@
+node_modules/
+public/editor.bundle.js
+public/editor.bundle.css
+public/bootstrap.min.css
+public/uploads/
+storage/

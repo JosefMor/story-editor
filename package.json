@@ -1,0 +1,21 @@
+{
+  "name": "story-editor-prototype",
+  "private": true,
+  "scripts": {
+    "build": "esbuild assets/editor.js --bundle --format=esm --outfile=public/editor.bundle.js && cp node_modules/bootstrap/dist/css/bootstrap.min.css public/bootstrap.min.css",
+    "watch": "esbuild assets/editor.js --bundle --format=esm --outfile=public/editor.bundle.js --watch",
+    "serve": "php -S 127.0.0.1:8087 router.php"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.0.0",
+    "@tiptap/extension-image": "^3.0.0",
+    "@tiptap/extension-table": "^3.0.0",
+    "@tiptap/extension-table-cell": "^3.0.0",
+    "@tiptap/extension-table-header": "^3.0.0",
+    "@tiptap/extension-table-row": "^3.0.0",
+    "@tiptap/starter-kit": "^3.0.0",
+    "bootstrap": "5.3.8",
+    "cropperjs": "1.6.2",
+    "esbuild": "^0.25.0"
+  }
+}
