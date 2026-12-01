@@ -25,6 +25,10 @@
 - Environment variables override those paths and URL settings for local,
   container, Apache, and VS Code Remote installations. Keep new configuration
   documented in `README.md`.
+- Keep the browser-visible base URL distinct from filesystem paths. Generate
+  navigation, API, asset, and upload-browser URLs from
+  `STORY_EDITOR_BASE_PATH`; persist generated image references in the portable
+  `uploads/<name>` form instead of embedding a host-root URL.
 - The PHP built-in server is the portable development server. Apache-specific
   checks must use the deployment's configured host and are not tied to any
   particular `.test` domain or Apache installation path.

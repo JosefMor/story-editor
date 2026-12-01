@@ -33,9 +33,9 @@ try {
         $input['html'],
         $imageConfig,
         $appConfig['uploads_dir'],
-        $appConfig['uploads_url']
+        $appConfig['uploads_reference']
     );
-    $html = HtmlSanitizer::clean($html, $appConfig['uploads_url']);
+    $html = HtmlSanitizer::clean($html, $appConfig['legacy_uploads_urls']);
 } catch (InvalidArgumentException | RuntimeException $exception) {
     http_response_code(422);
     echo json_encode(['error' => $exception->getMessage()]);

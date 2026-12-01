@@ -15,13 +15,13 @@ $stories = StoryRepository::names();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Story repository</title>
-    <link rel="stylesheet" href="<?= htmlspecialchars($url('/bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body>
 <main class="container py-4">
     <h1>Story repository</h1>
     <p>
-        <a class="btn btn-primary" href="<?= htmlspecialchars($url('/pure-editor.php'), ENT_QUOTES, 'UTF-8') ?>">New document</a>
+        <a class="btn btn-primary" href="<?= htmlspecialchars($url('pure-editor.php'), ENT_QUOTES, 'UTF-8') ?>">New document</a>
     </p>
     <h2 class="h4">Existing stories</h2>
     <?php if ($stories === []): ?>
@@ -30,7 +30,7 @@ $stories = StoryRepository::names();
         <ul class="list-group">
             <?php foreach ($stories as $story): ?>
                 <li class="list-group-item">
-                    <a href="<?= htmlspecialchars($url('/pure-editor.php?file-name=' . rawurlencode($story)), ENT_QUOTES, 'UTF-8') ?>">
+                    <a href="<?= htmlspecialchars($url('pure-editor.php?file-name=' . rawurlencode($story)), ENT_QUOTES, 'UTF-8') ?>">
                         <?= htmlspecialchars($story, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
                     </a>
                 </li>

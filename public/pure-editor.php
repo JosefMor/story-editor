@@ -23,7 +23,7 @@ if ($fileName !== '') {
     try {
         $initialHtml = HtmlSanitizer::clean(
             StoryRepository::load($fileName),
-            $appConfig['uploads_url']
+            $appConfig['legacy_uploads_urls']
         );
     } catch (InvalidArgumentException | RuntimeException $exception) {
         http_response_code(404);
@@ -38,16 +38,18 @@ if ($fileName !== '') {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <base href="<?= htmlspecialchars(rtrim($appConfig['base_path'], '/') . '/', ENT_QUOTES, 'UTF-8') ?>">
     <title>Story editor prototype</title>
-    <link rel="stylesheet" href="<?= htmlspecialchars($url('/bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars($url('/prototype.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars($url('/editor.bundle.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('prototype.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('editor.bundle.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
     <meta name="story-editor-base-path" content="<?= htmlspecialchars($appConfig['base_path'], ENT_QUOTES, 'UTF-8') ?>">
     <meta name="story-editor-uploads-url" content="<?= htmlspecialchars($appConfig['uploads_url'], ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="story-editor-legacy-uploads-urls" content="<?= htmlspecialchars(json_encode($appConfig['legacy_uploads_urls'], JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body>
 <main class="editor-workspace py-4">
-    <a class="btn btn-link px-0 mb-2" href="<?= htmlspecialchars($url('/index.php'), ENT_QUOTES, 'UTF-8') ?>">&larr; Back to story repository</a>
+    <a class="btn btn-link px-0 mb-2" href="<?= htmlspecialchars($url('index.php'), ENT_QUOTES, 'UTF-8') ?>">&larr; Back to story repository</a>
     <h1>Story editor prototype</h1>
     <p class="text-muted">Paste external HTML, normalize it, edit it, and save server-approved HTML.</p>
 
@@ -180,6 +182,6 @@ if ($fileName !== '') {
 <script type="application/json" id="paragraph-templates">
     <?= json_encode($paragraphTemplates, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>
 </script>
-<script type="module" src="<?= htmlspecialchars($url('/editor.bundle.js?v=10'), ENT_QUOTES, 'UTF-8') ?>"></script>
+<script type="module" src="<?= htmlspecialchars($url('editor.bundle.js?v=10'), ENT_QUOTES, 'UTF-8') ?>"></script>
 </body>
 </html>

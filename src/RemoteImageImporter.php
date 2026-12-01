@@ -13,7 +13,7 @@ final class RemoteImageImporter
         string $html,
         array $config,
         string $uploadDirectory,
-        string $uploadUrl = '/uploads/'
+        string $uploadReference = 'uploads/'
     ): string
     {
         $document = new DOMDocument('1.0', 'UTF-8');
@@ -42,7 +42,7 @@ final class RemoteImageImporter
             $localUrl = self::download(
                 $url,
                 $uploadDirectory,
-                $uploadUrl,
+                $uploadReference,
                 $config['max_file_bytes'],
                 $config['timeout_seconds']
             );
@@ -67,7 +67,7 @@ final class RemoteImageImporter
         string $url,
         array $config,
         string $uploadDirectory,
-        string $uploadUrl = '/uploads/'
+        string $uploadReference = 'uploads/'
     ): string
     {
         $url = trim($url);
@@ -84,7 +84,7 @@ final class RemoteImageImporter
         return self::download(
             $url,
             $uploadDirectory,
-            $uploadUrl,
+            $uploadReference,
             $config['max_file_bytes'],
             $config['timeout_seconds']
         );
@@ -93,7 +93,7 @@ final class RemoteImageImporter
     private static function download(
         string $url,
         string $uploadDirectory,
-        string $uploadUrl,
+        string $uploadReference,
         int $maxBytes,
         int $timeout
     ): string {
@@ -152,7 +152,7 @@ final class RemoteImageImporter
             if (!rename($temporaryFile, $uploadDirectory . '/' . $filename)) {
                 throw new RuntimeException('Cannot store imported image.');
             }
-            return $uploadUrl . $filename;
+            return $uploadReference . $filename;
         } finally {
             if (is_file($temporaryFile)) {
                 unlink($temporaryFile);

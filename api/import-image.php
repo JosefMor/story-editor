@@ -26,7 +26,7 @@ try {
         $input['url'],
         $config,
         $appConfig['uploads_dir'],
-        $appConfig['uploads_url']
+        $appConfig['uploads_reference']
     );
 } catch (InvalidArgumentException | RuntimeException $exception) {
     http_response_code(422);

@@ -48,7 +48,8 @@ Build-time only:
 - **Toggle caption** displays the image alt text below full-width and gallery images.
 - **Crop** uses Cropper.js and inserts the cropped PNG as a new image. Remote
   images are downloaded first through the server importer and are then cropped
-  from a local `/uploads/...` URL, so source-host CORS is not required. Domains
+  from a portable local `uploads/...` reference, so source-host CORS is not
+  required and the application base path is not embedded in saved content. Domains
   excluded in `config/image-import.php` remain remote and cannot be cropped.
 - Paragraph templates are HTML files in `paragraph-templates/`. `{{text}}` is
   replaced by the selected text or by `vlozte text` at an empty cursor.
@@ -93,10 +94,11 @@ Apache server, build the assets during deployment. The server only needs the
 generated files; it does not need `node_modules/`.
 
 Configure Apache using `config/apache-story-editor.conf.example`, replacing the
-`STORY_EDITOR_ROOT` define with the deployment checkout. Serve `public/` as the
-document root and expose `api/` (and a separately located upload directory, if
-configured) with aliases. Do not expose the project root, source files,
-fixtures, package files, or story directory.
+`STORY_EDITOR_ROOT` and `STORY_EDITOR_BASE_PATH` defines with the deployment
+values. The example uses `/story-editor/` and includes the equivalent root
+virtual-host behavior by changing its defined base path to `""`. Serve `public/`
+at the selected URL prefix and alias `api/` below that same prefix. Do not expose
+the project root, source files, fixtures, package files, or story directory.
 
 After deployment, keep writable permissions narrowly scoped:
 
@@ -158,18 +160,35 @@ web-root absolute paths, not filesystem paths.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `STORY_EDITOR_BASE_PATH` | empty | Optional URL prefix, for example `/editor` |
+| `STORY_EDITOR_BASE_PATH` | empty | Optional URL prefix, for example `/story-editor`; `/` means root deployment |
 | `STORY_EDITOR_PUBLIC_DIR` | `public` | Static application directory used by the PHP router |
 | `STORY_EDITOR_API_DIR` | `api` | PHP endpoint directory used by the PHP router |
 | `STORY_EDITOR_STORIES_DIR` | `stories-repo` | Writable story HTML directory |
 | `STORY_EDITOR_UPLOADS_DIR` | `public/uploads` | Writable validated-image directory |
 | `STORY_EDITOR_TEMPLATES_DIR` | `paragraph-templates` | Paragraph-template HTML directory |
-| `STORY_EDITOR_UPLOADS_URL` | `<base path>/uploads/` | URL prefix returned for uploaded/imported images |
+| `STORY_EDITOR_UPLOADS_URL` | `<base path>/uploads/` | Optional assertion of the expected browser-visible upload prefix |
+| `STORY_EDITOR_LEGACY_UPLOADS_URLS` | `/uploads/` | Comma-separated old prefixes migrated to portable references |
 
-If an upload directory is outside `public/`, configure an Apache/FPM alias and
-set `STORY_EDITOR_UPLOADS_URL` to that public path. The PHP sanitizer accepts
-only generated image names below the configured upload URL; an arbitrary local
-path is not accepted.
+If an upload directory is outside `public/`, alias that filesystem directory to
+`<base path>/uploads/` in Apache. `STORY_EDITOR_UPLOADS_URL` is not an
+independent second base path; if set, it is validated to equal that derived
+URL. This prevents saved `uploads/...` references and Apache from pointing at
+different public locations. The PHP sanitizer accepts only generated image
+names below recognized upload prefixes; an arbitrary local path is not accepted.
+
+The browser-visible base path is a URL prefix, never a filesystem path. It must
+contain only URL-safe path segments; query strings, fragments, backslashes,
+repeated slashes, and `.`/`..` segments are rejected. A trailing slash is
+accepted and normalized.
+
+API responses and saved HTML use `uploads/<generated-name>` rather than an
+absolute `/uploads/...` or environment-specific `/story-editor/uploads/...`
+URL. The editor page resolves that portable reference below its current
+application base path. On save and load, recognized current and legacy absolute
+prefixes are converted to the portable form. When moving older content from a
+custom prefix, add that prefix to `STORY_EDITOR_LEGACY_UPLOADS_URLS` until the
+stories have been re-saved. Copying an uploaded image still requires the same
+matching file in the configured upload directory.
 
 The image importer additionally supports:
 
@@ -200,7 +219,7 @@ writable directories.
 - Images: `img` with `src`, `alt`, and `class="article-image"`
 - Tables: `table`, `thead`, `tbody`, `tr`, `th`, `td`
 - Links: relative URLs, HTTP(S), and `mailto`; all links receive a fixed safe `rel`
-- Images: generated files below the configured upload URL or HTTP(S) URLs
+- Images: portable `uploads/<generated-name>` references or HTTP(S) URLs
 
 All other elements, attributes, classes, inline styles, scripts, embedded objects, and event handlers are removed or safely unwrapped.
 
@@ -218,7 +237,8 @@ directory. Unsupported-file errors include the detected MIME type and observed
 file path.
 
 When saving, `RemoteImageImporter` also downloads supported remote images copied
-from another page and rewrites their `src` values below the configured upload URL. Domains in
+from another page and rewrites their `src` values to portable `uploads/...`
+references. Domains in
 `config/image-import.php` remain externally linked. Downloads reject non-image
 content, private/reserved network targets, redirects, oversized files, and more
 than the configured image count. If one referenced image cannot be imported,

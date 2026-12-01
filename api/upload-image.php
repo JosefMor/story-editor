@@ -48,4 +48,4 @@ if (!move_uploaded_file($file['tmp_name'], $folder . '/' . $filename)) {
     throw new RuntimeException('Cannot store uploaded image.');
 }
 
-echo json_encode(['url' => $appConfig['uploads_url'] . $filename, 'mime' => $image['mime']]);
+echo json_encode(['url' => $appConfig['uploads_reference'] . $filename, 'mime' => $image['mime']]);

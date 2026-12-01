@@ -46,6 +46,13 @@ if (str_starts_with($path, '/api/')) {
         require $apiFile;
         return true;
     }
+    http_response_code(404);
+    exit;
+}
+
+if ($path !== '/' && $path !== '/index.php') {
+    http_response_code(404);
+    exit;
 }
 
 require $publicRoot . '/index.php';

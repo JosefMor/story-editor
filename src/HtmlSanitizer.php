@@ -14,7 +14,10 @@ final class HtmlSanitizer
         'template', 'noscript',
     ];
 
-    public static function clean(string $html, string $uploadsUrl = '/uploads/'): string
+    /**
+     * @param array<int, string> $localUploadUrls
+     */
+    public static function clean(string $html, array $localUploadUrls = ['/uploads/']): string
     {
         $document = new DOMDocument('1.0', 'UTF-8');
         $document->encoding = 'UTF-8';
@@ -30,7 +33,7 @@ final class HtmlSanitizer
         if (!$root instanceof DOMElement) {
             throw new RuntimeException('Invalid HTML container.');
         }
-        self::cleanNode($root, $uploadsUrl);
+        self::cleanNode($root, $localUploadUrls);
         $output = '';
         foreach (iterator_to_array($root->childNodes) as $child) {
             $output .= $document->saveHTML($child);
@@ -38,7 +41,10 @@ final class HtmlSanitizer
         return trim($output);
     }
 
-    private static function cleanNode(DOMNode $node, string $uploadsUrl): void
+    /**
+     * @param array<int, string> $localUploadUrls
+     */
+    private static function cleanNode(DOMNode $node, array $localUploadUrls): void
     {
         $children = iterator_to_array($node->childNodes);
         foreach ($children as $child) {
@@ -65,9 +71,9 @@ final class HtmlSanitizer
                 $tag = 'h3';
             }
 
-            self::cleanNode($child, $uploadsUrl);
+            self::cleanNode($child, $localUploadUrls);
             if (in_array($tag, self::ALLOWED_ELEMENTS, true)) {
-                self::cleanAttributes($child, $tag, $uploadsUrl);
+                self::cleanAttributes($child, $tag, $localUploadUrls);
                 if ($tag === 'p' && trim($child->textContent) === '' && $child->getElementsByTagName('img')->length === 0) {
                     $child->parentNode?->removeChild($child);
                 }
@@ -81,7 +87,10 @@ final class HtmlSanitizer
         }
     }
 
-    private static function cleanAttributes(DOMElement $element, string $tag, string $uploadsUrl): void
+    /**
+     * @param array<int, string> $localUploadUrls
+     */
+    private static function cleanAttributes(DOMElement $element, string $tag, array $localUploadUrls): void
     {
         $allowed = [];
         if ($tag === 'a') {
@@ -92,8 +101,9 @@ final class HtmlSanitizer
             }
         } elseif ($tag === 'img') {
             $source = trim($element->getAttribute('src'));
-            if (self::isAllowedImageSource($source, $uploadsUrl)) {
-                $allowed['src'] = $source;
+            $normalizedSource = self::normalizeLocalImageSource($source, $localUploadUrls);
+            if ($normalizedSource !== null) {
+                $allowed['src'] = $normalizedSource;
                 $allowed['alt'] = mb_substr(trim($element->getAttribute('alt')), 0, 500);
                 $allowed['class'] = str_contains($element->getAttribute('class'), 'article-image-full')
                     ? 'article-image article-image-full'
@@ -151,14 +161,23 @@ final class HtmlSanitizer
         return $scheme === '' || in_array($scheme, ['http', 'https', 'mailto'], true);
     }
 
-    private static function isAllowedImageSource(string $url, string $uploadsUrl): bool
+    /**
+     * @param array<int, string> $localUploadUrls
+     */
+    private static function normalizeLocalImageSource(string $url, array $localUploadUrls): ?string
     {
-        if (str_starts_with($url, $uploadsUrl)) {
-            $filename = substr($url, strlen($uploadsUrl));
-            return preg_match('/\A[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp|gif|svg)\z/iD', $filename) === 1;
+        $prefixes = array_unique(array_merge(['uploads/'], $localUploadUrls));
+        foreach ($prefixes as $prefix) {
+            if (!str_starts_with($url, $prefix)) {
+                continue;
+            }
+            $filename = substr($url, strlen($prefix));
+            if (preg_match('/\A[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|gif|svg)\z/iD', $filename) === 1) {
+                return 'uploads/' . $filename;
+            }
         }
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
-        return in_array($scheme, ['http', 'https'], true);
+        return in_array($scheme, ['http', 'https'], true) ? $url : null;
     }
 
     private static function renameElement(DOMElement $element, string $name): DOMElement
