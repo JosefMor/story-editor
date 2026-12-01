@@ -1,25 +1,40 @@
+# Replace the filesystem root and browser-visible prefix. Use "" to run at the
+# virtual host root or "/story-editor" for a subdirectory installation.
+Define STORY_EDITOR_ROOT "/path/to/story-editor"
+Define STORY_EDITOR_BASE_PATH "/story-editor"
+
 <VirtualHost *:80>
     ServerName story-editor.example.test
-    DocumentRoot /var/www/story-editor/public
 
-    <Directory /var/www/story-editor/public>
+    # With the sample value:
+    # https://story-editor.example.test/story-editor/
+    Alias "${STORY_EDITOR_BASE_PATH}/api/" "${STORY_EDITOR_ROOT}/api/"
+    Alias "${STORY_EDITOR_BASE_PATH}/" "${STORY_EDITOR_ROOT}/public/"
+
+    <Directory "${STORY_EDITOR_ROOT}/api">
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
+    <Directory "${STORY_EDITOR_ROOT}/public">
         Options -Indexes +FollowSymLinks
         AllowOverride None
+        DirectoryIndex index.php
         Require all granted
     </Directory>
 
-    Alias /api/ /var/www/story-editor/api/
-    <Directory /var/www/story-editor/api>
+    # PHP receives the same browser-visible prefix used by Apache and links.
+    SetEnv STORY_EDITOR_BASE_PATH "${STORY_EDITOR_BASE_PATH}"
+    SetEnv STORY_EDITOR_STORIES_DIR "stories-repo"
+    SetEnv STORY_EDITOR_UPLOADS_DIR "public/uploads"
+    SetEnv STORY_EDITOR_UPLOADS_URL "${STORY_EDITOR_BASE_PATH}/uploads/"
+    SetEnv STORY_EDITOR_LEGACY_UPLOADS_URLS "/uploads/"
+
+    # Restrict access below the two explicitly aliased directories.
+    <Directory "${STORY_EDITOR_ROOT}">
         Options -Indexes
         AllowOverride None
-        Require all granted
     </Directory>
-
-    <Directory /var/www/story-editor>
-        Options -Indexes
-        AllowOverride None
-    </Directory>
-
     <FilesMatch "\.(ini|json|lock|md|sh)$">
         Require all denied
     </FilesMatch>
@@ -27,3 +42,8 @@
     ErrorLog ${APACHE_LOG_DIR}/story-editor-error.log
     CustomLog ${APACHE_LOG_DIR}/story-editor-access.log combined
 </VirtualHost>
+
+# The browser-visible URL prefix and filesystem directories are intentionally
+# separate. For an external STORY_EDITOR_UPLOADS_DIR, add a specific Alias from
+# "${STORY_EDITOR_BASE_PATH}/uploads/" before the public Alias and authorize only
+# that directory. The filesystem path must never appear in client URLs.

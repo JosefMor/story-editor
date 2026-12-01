@@ -4,3 +4,9 @@ public/editor.bundle.css
 public/bootstrap.min.css
 public/uploads/
 storage/
+tests/.tmp/
+.vscode/*
+!.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json

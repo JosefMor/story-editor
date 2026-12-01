@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/StoryRepository.php';
 
+$appConfig = require __DIR__ . '/../config/app.php';
+$url = static fn (string $path): string => $appConfig['base_path'] . '/' . ltrim($path, '/');
 $stories = StoryRepository::names();
 
 ?>
@@ -13,13 +15,13 @@ $stories = StoryRepository::names();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Story repository</title>
-    <link rel="stylesheet" href="/bootstrap.min.css?v=5">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body>
 <main class="container py-4">
     <h1>Story repository</h1>
     <p>
-        <a class="btn btn-primary" href="/pure-editor.php">New document</a>
+        <a class="btn btn-primary" href="<?= htmlspecialchars($url('pure-editor.php'), ENT_QUOTES, 'UTF-8') ?>">New document</a>
     </p>
     <h2 class="h4">Existing stories</h2>
     <?php if ($stories === []): ?>
@@ -28,7 +30,7 @@ $stories = StoryRepository::names();
         <ul class="list-group">
             <?php foreach ($stories as $story): ?>
                 <li class="list-group-item">
-                    <a href="/pure-editor.php?file-name=<?= rawurlencode($story) ?>">
+                    <a href="<?= htmlspecialchars($url('pure-editor.php?file-name=' . rawurlencode($story)), ENT_QUOTES, 'UTF-8') ?>">
                         <?= htmlspecialchars($story, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
                     </a>
                 </li>

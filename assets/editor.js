@@ -19,6 +19,12 @@ const removeWithContent = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
   'template', 'noscript',
 ]);
+const basePath = document.querySelector('meta[name="story-editor-base-path"]')?.content || '';
+const uploadsUrl = document.querySelector('meta[name="story-editor-uploads-url"]')?.content || '/uploads/';
+const legacyUploadsUrls = JSON.parse(
+  document.querySelector('meta[name="story-editor-legacy-uploads-urls"]')?.content || '["/uploads/"]'
+);
+const appUrl = path => `${basePath}/${path.replace(/^\/+/, '')}`;
 
 function normalizeHtml(html) {
   const source = new DOMParser().parseFromString(html, 'text/html');
@@ -58,7 +64,8 @@ function normalizeHtml(html) {
       [...node.childNodes].forEach(child => appendNode(child, parent));
       return;
     }
-    if (tag === 'img' && !isAllowedImageSource(node.getAttribute('src'))) {
+    const imageSource = tag === 'img' ? normalizeImageSource(node.getAttribute('src')) : '';
+    if (tag === 'img' && !imageSource) {
       return;
     }
 
@@ -73,7 +80,7 @@ function normalizeHtml(html) {
       clean.setAttribute('rel', 'noopener noreferrer nofollow');
     }
     if (tag === 'img') {
-      clean.setAttribute('src', node.getAttribute('src'));
+      clean.setAttribute('src', imageSource);
       clean.setAttribute('alt', (node.getAttribute('alt') || '').trim().slice(0, 500));
     }
     if (tag === 'figure') {
@@ -109,8 +116,18 @@ function sanitizeUrl(value) {
   }
 }
 
-function isAllowedImageSource(value) {
-  return value && (value.startsWith('/uploads/') || /^https?:\/\//i.test(value));
+function normalizeImageSource(value) {
+  if (!value) return '';
+  const prefixes = ['uploads/', uploadsUrl, ...legacyUploadsUrls];
+  for (const prefix of new Set(prefixes)) {
+    if (value.startsWith(prefix)) {
+      const filename = value.slice(prefix.length);
+      return /^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif|svg)$/i.test(filename)
+        ? `uploads/${filename}`
+        : '';
+    }
+  }
+  return /^https?:\/\//i.test(value) ? value : '';
 }
 
 const PasteNormalizer = Extension.create({
@@ -308,7 +325,7 @@ document.querySelector('#image-file').addEventListener('change', async event => 
   const form = new FormData();
   form.append('image', file);
   try {
-    const response = await fetch('api/upload-image.php', { method: 'POST', body: form });
+    const response = await fetch(appUrl('api/upload-image.php'), { method: 'POST', body: form });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Upload failed');
     editor.chain().focus().setImage({ src: result.url, alt }).run();
@@ -322,7 +339,7 @@ document.querySelector('#image-file').addEventListener('change', async event => 
 document.querySelector('#editor-form').addEventListener('submit', async event => {
   event.preventDefault();
   try {
-    const response = await fetch('api/save.php', {
+    const response = await fetch(appUrl('api/save.php'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -335,7 +352,7 @@ document.querySelector('#editor-form').addEventListener('submit', async event =>
     editor.commands.setContent(result.html);
     document.querySelector('#html-preview').innerHTML = result.html;
     document.querySelector('#clean-output').textContent = result.html;
-    const destination = result.savedTo ? ` Saved as stories-repo/${result.savedTo}.` : ' File was not saved because File Name is empty.';
+    const destination = result.savedTo ? ` Saved as ${result.savedTo}.` : ' File was not saved because File Name is empty.';
     showStatus(`Saved clean HTML (${result.savedBytes} bytes).${destination}`);
   } catch (error) {
     showStatus(error.message, true);
@@ -344,7 +361,7 @@ document.querySelector('#editor-form').addEventListener('submit', async event =>
 
 document.querySelector('#fixture-select').addEventListener('change', async event => {
   if (!event.target.value) return;
-  const response = await fetch(`fixtures/${encodeURIComponent(event.target.value)}`);
+  const response = await fetch(appUrl(`fixtures/${encodeURIComponent(event.target.value)}`));
   if (!response.ok) {
     showStatus('Fixture could not be loaded.', true);
     return;
@@ -373,9 +390,9 @@ function updateImageControls() {
 
 function reloadSavedDocument() {
   const fileName = document.querySelector('#file-name').value.trim();
-  const request = fileName
+  const request = appUrl(fileName
     ? `pure-editor.php?file-name=${encodeURIComponent(fileName)}`
-    : 'pure-editor.php';
+    : 'pure-editor.php');
   window.location.assign(request);
 }
 
@@ -407,7 +424,7 @@ async function startImageCrop() {
   if (/^https?:\/\//i.test(source)) {
     showStatus('Downloading remote image for local cropping...');
     try {
-      const response = await fetch('api/import-image.php', {
+      const response = await fetch(appUrl('api/import-image.php'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: source }),
@@ -455,7 +472,7 @@ async function saveCroppedImage() {
     });
     const form = new FormData();
     form.append('image', blob, 'cropped.png');
-    const response = await fetch('api/upload-image.php', { method: 'POST', body: form });
+    const response = await fetch(appUrl('api/upload-image.php'), { method: 'POST', body: form });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Cropped image upload failed');
     closeCropDialog();

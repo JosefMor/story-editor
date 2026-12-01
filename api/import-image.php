@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/RemoteImageImporter.php';
 
+$appConfig = require __DIR__ . '/../config/app.php';
+
 header('Content-Type: application/json');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -23,7 +25,8 @@ try {
     $url = RemoteImageImporter::importUrl(
         $input['url'],
         $config,
-        __DIR__ . '/../public/uploads'
+        $appConfig['uploads_dir'],
+        $appConfig['uploads_reference']
     );
 } catch (InvalidArgumentException | RuntimeException $exception) {
     http_response_code(422);

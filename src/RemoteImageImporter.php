@@ -9,7 +9,12 @@ final class RemoteImageImporter
     /**
      * @param array{excluded_domains: array<int, string>, max_file_bytes: int, max_images: int, timeout_seconds: int} $config
      */
-    public static function import(string $html, array $config, string $uploadDirectory): string
+    public static function import(
+        string $html,
+        array $config,
+        string $uploadDirectory,
+        string $uploadReference = 'uploads/'
+    ): string
     {
         $document = new DOMDocument('1.0', 'UTF-8');
         $previous = libxml_use_internal_errors(true);
@@ -34,7 +39,13 @@ final class RemoteImageImporter
             if (!self::isRemoteUrl($url) || self::isExcludedDomain($url, $excludedDomains)) {
                 continue;
             }
-            $localUrl = self::download($url, $uploadDirectory, $config['max_file_bytes'], $config['timeout_seconds']);
+            $localUrl = self::download(
+                $url,
+                $uploadDirectory,
+                $uploadReference,
+                $config['max_file_bytes'],
+                $config['timeout_seconds']
+            );
             $image->setAttribute('src', $localUrl);
         }
 
@@ -52,7 +63,12 @@ final class RemoteImageImporter
     /**
      * @param array{excluded_domains: array<int, string>, max_file_bytes: int, max_images: int, timeout_seconds: int} $config
      */
-    public static function importUrl(string $url, array $config, string $uploadDirectory): string
+    public static function importUrl(
+        string $url,
+        array $config,
+        string $uploadDirectory,
+        string $uploadReference = 'uploads/'
+    ): string
     {
         $url = trim($url);
         if (!self::isRemoteUrl($url)) {
@@ -65,11 +81,22 @@ final class RemoteImageImporter
         if (self::isExcludedDomain($url, $excludedDomains)) {
             return $url;
         }
-        return self::download($url, $uploadDirectory, $config['max_file_bytes'], $config['timeout_seconds']);
+        return self::download(
+            $url,
+            $uploadDirectory,
+            $uploadReference,
+            $config['max_file_bytes'],
+            $config['timeout_seconds']
+        );
     }
 
-    private static function download(string $url, string $uploadDirectory, int $maxBytes, int $timeout): string
-    {
+    private static function download(
+        string $url,
+        string $uploadDirectory,
+        string $uploadReference,
+        int $maxBytes,
+        int $timeout
+    ): string {
         self::assertSafeRemoteHost($url);
         if (!is_dir($uploadDirectory) && !mkdir($uploadDirectory, 0777, true) && !is_dir($uploadDirectory)) {
             throw new RuntimeException('Cannot create upload directory.');
@@ -125,7 +152,7 @@ final class RemoteImageImporter
             if (!rename($temporaryFile, $uploadDirectory . '/' . $filename)) {
                 throw new RuntimeException('Cannot store imported image.');
             }
-            return '/uploads/' . $filename;
+            return $uploadReference . $filename;
         } finally {
             if (is_file($temporaryFile)) {
                 unlink($temporaryFile);

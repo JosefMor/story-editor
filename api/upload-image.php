@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/ImageValidator.php';
 
+$appConfig = require __DIR__ . '/../config/app.php';
+
 header('Content-Type: application/json');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -37,7 +39,7 @@ try {
     exit;
 }
 
-$folder = __DIR__ . '/../public/uploads';
+$folder = $appConfig['uploads_dir'];
 if (!is_dir($folder) && !mkdir($folder, 0777, true) && !is_dir($folder)) {
     throw new RuntimeException('Cannot create upload directory.');
 }
@@ -46,4 +48,4 @@ if (!move_uploaded_file($file['tmp_name'], $folder . '/' . $filename)) {
     throw new RuntimeException('Cannot store uploaded image.');
 }
 
-echo json_encode(['url' => '/uploads/' . $filename, 'mime' => $image['mime']]);
+echo json_encode(['url' => $appConfig['uploads_reference'] . $filename, 'mime' => $image['mime']]);
