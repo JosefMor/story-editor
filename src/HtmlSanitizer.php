@@ -14,7 +14,7 @@ final class HtmlSanitizer
         'template', 'noscript',
     ];
 
-    public static function clean(string $html): string
+    public static function clean(string $html, string $uploadsUrl = '/uploads/'): string
     {
         $document = new DOMDocument('1.0', 'UTF-8');
         $document->encoding = 'UTF-8';
@@ -30,7 +30,7 @@ final class HtmlSanitizer
         if (!$root instanceof DOMElement) {
             throw new RuntimeException('Invalid HTML container.');
         }
-        self::cleanNode($root);
+        self::cleanNode($root, $uploadsUrl);
         $output = '';
         foreach (iterator_to_array($root->childNodes) as $child) {
             $output .= $document->saveHTML($child);
@@ -38,7 +38,7 @@ final class HtmlSanitizer
         return trim($output);
     }
 
-    private static function cleanNode(DOMNode $node): void
+    private static function cleanNode(DOMNode $node, string $uploadsUrl): void
     {
         $children = iterator_to_array($node->childNodes);
         foreach ($children as $child) {
@@ -65,9 +65,9 @@ final class HtmlSanitizer
                 $tag = 'h3';
             }
 
-            self::cleanNode($child);
+            self::cleanNode($child, $uploadsUrl);
             if (in_array($tag, self::ALLOWED_ELEMENTS, true)) {
-                self::cleanAttributes($child, $tag);
+                self::cleanAttributes($child, $tag, $uploadsUrl);
                 if ($tag === 'p' && trim($child->textContent) === '' && $child->getElementsByTagName('img')->length === 0) {
                     $child->parentNode?->removeChild($child);
                 }
@@ -81,7 +81,7 @@ final class HtmlSanitizer
         }
     }
 
-    private static function cleanAttributes(DOMElement $element, string $tag): void
+    private static function cleanAttributes(DOMElement $element, string $tag, string $uploadsUrl): void
     {
         $allowed = [];
         if ($tag === 'a') {
@@ -92,7 +92,7 @@ final class HtmlSanitizer
             }
         } elseif ($tag === 'img') {
             $source = trim($element->getAttribute('src'));
-            if (self::isAllowedImageSource($source)) {
+            if (self::isAllowedImageSource($source, $uploadsUrl)) {
                 $allowed['src'] = $source;
                 $allowed['alt'] = mb_substr(trim($element->getAttribute('alt')), 0, 500);
                 $allowed['class'] = str_contains($element->getAttribute('class'), 'article-image-full')
@@ -151,10 +151,11 @@ final class HtmlSanitizer
         return $scheme === '' || in_array($scheme, ['http', 'https', 'mailto'], true);
     }
 
-    private static function isAllowedImageSource(string $url): bool
+    private static function isAllowedImageSource(string $url, string $uploadsUrl): bool
     {
-        if (preg_match('#^/uploads/[A-Za-z0-9._/-]+\.(?:jpg|jpeg|png|webp|gif|svg)$#i', $url)) {
-            return true;
+        if (str_starts_with($url, $uploadsUrl)) {
+            $filename = substr($url, strlen($uploadsUrl));
+            return preg_match('/\A[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp|gif|svg)\z/iD', $filename) === 1;
         }
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
         return in_array($scheme, ['http', 'https'], true);

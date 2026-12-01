@@ -1,0 +1,63 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Story editor: Install",
+      "type": "shell",
+      "command": "./scripts/install.sh",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Story editor: Build",
+      "type": "shell",
+      "command": "./scripts/build.sh",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Story editor: Serve",
+      "type": "shell",
+      "command": "npm run serve",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Story editor: PHP syntax",
+      "type": "shell",
+      "command": "find . -path './node_modules' -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Story editor: Configuration test",
+      "type": "shell",
+      "command": "php tests/configuration.php",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Story editor: Deployment dry run",
+      "type": "shell",
+      "command": "./scripts/sync-installations.sh --dry-run \"$STORY_EDITOR_TARGET_1\" \"$STORY_EDITOR_TARGET_2\"",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "STORY_EDITOR_DEPLOY_REF": "HEAD"
+        }
+      },
+      "problemMatcher": []
+    }
+  ]
+}

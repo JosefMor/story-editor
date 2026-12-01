@@ -1,0 +1,14 @@
+{
+  "files.watcherExclude": {
+    "**/node_modules/**": true
+  },
+  "files.exclude": {
+    "**/.DS_Store": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "public/editor.bundle.js": true,
+    "public/editor.bundle.css": true,
+    "public/bootstrap.min.css": true
+  }
+}

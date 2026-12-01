@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 final class StoryRepository
 {
+    public static function directory(): string
+    {
+        $config = require __DIR__ . '/../config/app.php';
+        return $config['stories_dir'];
+    }
+
     public static function validateName(string $name): string
     {
         if (!preg_match('/^[A-Za-z0-9_-]+$/D', $name)) {
@@ -15,7 +21,7 @@ final class StoryRepository
     public static function load(string $name): string
     {
         $filename = self::validateName($name);
-        $path = __DIR__ . '/../stories-repo/' . $filename;
+        $path = self::directory() . '/' . $filename;
         if (!is_file($path)) {
             throw new RuntimeException('Story file was not found.');
         }
@@ -29,7 +35,7 @@ final class StoryRepository
     public static function save(string $name, string $html): void
     {
         $filename = self::validateName($name);
-        $folder = __DIR__ . '/../stories-repo';
+        $folder = self::directory();
         if (!is_dir($folder) && !mkdir($folder, 0777, true) && !is_dir($folder)) {
             throw new RuntimeException('Story repository could not be created.');
         }
@@ -43,7 +49,7 @@ final class StoryRepository
      */
     public static function names(): array
     {
-        $folder = __DIR__ . '/../stories-repo';
+        $folder = self::directory();
         if (!is_dir($folder)) {
             return [];
         }

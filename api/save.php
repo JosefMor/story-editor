@@ -6,6 +6,8 @@ require_once __DIR__ . '/../src/HtmlSanitizer.php';
 require_once __DIR__ . '/../src/RemoteImageImporter.php';
 require_once __DIR__ . '/../src/StoryRepository.php';
 
+$appConfig = require __DIR__ . '/../config/app.php';
+
 header('Content-Type: application/json');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -30,9 +32,10 @@ try {
     $html = RemoteImageImporter::import(
         $input['html'],
         $imageConfig,
-        __DIR__ . '/../public/uploads'
+        $appConfig['uploads_dir'],
+        $appConfig['uploads_url']
     );
-    $html = HtmlSanitizer::clean($html);
+    $html = HtmlSanitizer::clean($html, $appConfig['uploads_url']);
 } catch (InvalidArgumentException | RuntimeException $exception) {
     http_response_code(422);
     echo json_encode(['error' => $exception->getMessage()]);

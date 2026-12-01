@@ -10,5 +10,8 @@ if [[ ! -d node_modules ]]; then
 fi
 
 npm run build
-test -s public/editor.bundle.css
-install -d stories-repo public/uploads
+public_dir="$(php -r '$config = require "config/app.php"; echo $config["public_dir"];')"
+stories_dir="$(php -r '$config = require "config/app.php"; echo $config["stories_dir"];')"
+uploads_dir="$(php -r '$config = require "config/app.php"; echo $config["uploads_dir"];')"
+test -s "$public_dir/editor.bundle.css"
+install -d "$stories_dir" "$uploads_dir"

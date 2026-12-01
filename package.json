@@ -2,9 +2,9 @@
   "name": "story-editor-prototype",
   "private": true,
   "scripts": {
-    "build": "esbuild assets/editor.js --bundle --format=esm --outfile=public/editor.bundle.js && cp node_modules/bootstrap/dist/css/bootstrap.min.css public/bootstrap.min.css",
-    "watch": "esbuild assets/editor.js --bundle --format=esm --outfile=public/editor.bundle.js --watch",
-    "serve": "php -S 127.0.0.1:8087 router.php"
+    "build": "./scripts/build-assets.sh",
+    "watch": "./scripts/build-assets.sh --watch",
+    "serve": "./scripts/serve.sh"
   },
   "dependencies": {
     "@tiptap/core": "^3.0.0",

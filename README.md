@@ -32,8 +32,8 @@ PHP extensions:
 
 Writable by the Apache/PHP-FPM user:
 
-- `public/uploads/`
-- `stories-repo/` (when stories are saved)
+- The configured upload directory (default: `public/uploads/`)
+- The configured story directory (default: `stories-repo/`)
 
 Build-time only:
 
@@ -61,7 +61,16 @@ npm run build
 npm run serve
 ```
 
-Open <http://127.0.0.1:8087/>.
+The server binds to `127.0.0.1:8087` by default. Set `STORY_EDITOR_HOST` and
+`STORY_EDITOR_PORT` for another loopback address, container, or forwarded port:
+
+```sh
+STORY_EDITOR_HOST=0.0.0.0 STORY_EDITOR_PORT=8090 npm run serve
+```
+
+Open the matching local URL. With VS Code Remote, run the **Story editor: Serve**
+task and forward the configured port; no machine-specific Apache path is
+required.
 
 ## Production installation
 
@@ -84,9 +93,10 @@ Apache server, build the assets during deployment. The server only needs the
 generated files; it does not need `node_modules/`.
 
 Configure Apache using `config/apache-story-editor.conf.example`, replacing the
-sample filesystem path. Serve `public/` as the document root and expose `api/`
-with the shown alias. Do not expose the project root, source files, fixtures,
-package files or `stories-repo/`.
+`STORY_EDITOR_ROOT` define with the deployment checkout. Serve `public/` as the
+document root and expose `api/` (and a separately located upload directory, if
+configured) with aliases. Do not expose the project root, source files,
+fixtures, package files, or story directory.
 
 After deployment, keep writable permissions narrowly scoped:
 
@@ -96,13 +106,92 @@ install -d -o www-data -g www-data -m 0750 stories-repo public/uploads
 
 Replace `www-data` with the actual PHP-FPM/Apache account.
 
+The command above applies only to the default directories. For configured
+external directories, create and permission those exact configured paths
+instead.
+
+## Synchronize two installations
+
+`scripts/sync-installations.sh` updates exactly two existing Git checkouts to one
+commit. It accepts local repository paths and SSH specifications in
+`[user@]host:absolute/path` form, so the same command works from a workstation or
+a Debian VS Code Remote host:
+
+```sh
+# Resolve HEAD once and deploy that exact commit to two local checkout paths.
+./scripts/sync-installations.sh /srv/story-editor-local /srv/story-editor-staging
+
+# Preview the same operation, including an SSH target.
+./scripts/sync-installations.sh --dry-run \
+  /srv/story-editor-local deploy@example.test:/srv/story-editor
+
+# Pin a tag, branch, or commit instead of HEAD.
+./scripts/sync-installations.sh --ref v1.2.3 \
+  /srv/story-editor-local deploy@example.test:/srv/story-editor
+```
+
+Set `STORY_EDITOR_DEPLOY_REF` as an alternative to `--ref`. The script resolves
+the source ref to a full object ID before contacting either target. It is
+intentionally limited to two distinct targets so one invocation matches the
+project's local and remote installation pair.
+
+For each target, the worker fetches `origin`, rejects unrelated tracked or
+untracked changes, preserves the configured story and upload directories, checks
+out the resolved commit detached, runs `scripts/install.sh` and
+`scripts/build.sh`, and restores runtime data. It never changes Apache, PHP-FPM,
+or environment files and does not create a new checkout. Run it from a shell
+account that can update the target checkout; SSH targets still require normal
+SSH key/agent access. The target must have Git, PHP 8.1+, Node.js 20+, npm, and
+the locked package registry access needed by `npm ci`.
+
+Run `--dry-run` first. Review any reported dirty path rather than forcing
+deployment. Runtime story/upload changes are the sole permitted local changes
+and are copied aside and restored. A custom external runtime directory is not
+managed by Git and is left untouched in place.
+
+## Runtime configuration
+
+`config/app.php` is the single PHP path boundary. Relative filesystem values
+resolve from the repository root; absolute values are accepted for deployments
+that intentionally keep writable data outside the checkout. All URL values are
+web-root absolute paths, not filesystem paths.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `STORY_EDITOR_BASE_PATH` | empty | Optional URL prefix, for example `/editor` |
+| `STORY_EDITOR_PUBLIC_DIR` | `public` | Static application directory used by the PHP router |
+| `STORY_EDITOR_API_DIR` | `api` | PHP endpoint directory used by the PHP router |
+| `STORY_EDITOR_STORIES_DIR` | `stories-repo` | Writable story HTML directory |
+| `STORY_EDITOR_UPLOADS_DIR` | `public/uploads` | Writable validated-image directory |
+| `STORY_EDITOR_TEMPLATES_DIR` | `paragraph-templates` | Paragraph-template HTML directory |
+| `STORY_EDITOR_UPLOADS_URL` | `<base path>/uploads/` | URL prefix returned for uploaded/imported images |
+
+If an upload directory is outside `public/`, configure an Apache/FPM alias and
+set `STORY_EDITOR_UPLOADS_URL` to that public path. The PHP sanitizer accepts
+only generated image names below the configured upload URL; an arbitrary local
+path is not accepted.
+
+The image importer additionally supports:
+
+| Variable | Default |
+| --- | --- |
+| `STORY_EDITOR_IMAGE_EXCLUDED_DOMAINS` | `localhost,127.0.0.1,example.com` |
+| `STORY_EDITOR_MAX_IMAGE_BYTES` | `5242880` |
+| `STORY_EDITOR_MAX_IMAGES` | `20` |
+| `STORY_EDITOR_IMAGE_TIMEOUT_SECONDS` | `10` |
+
+Set Apache/FPM or shell environment variables directly. The application does
+not load a dotenv file, so no secret-bearing local environment file is needed.
+`npm run build` reads the same PHP path configuration and creates the configured
+writable directories.
+
 ## Prototype flow
 
 1. Clipboard or fixture HTML is normalized in the browser.
 2. Tiptap accepts only the enabled document schema.
 3. The save endpoint independently sanitizes the submitted HTML.
 4. Approved HTML is returned to the editor and optionally written to
-   `stories-repo/<file-name>.html`.
+   `<configured story directory>/<file-name>.html`.
 
 ## Approved schema
 
@@ -111,7 +200,7 @@ Replace `www-data` with the actual PHP-FPM/Apache account.
 - Images: `img` with `src`, `alt`, and `class="article-image"`
 - Tables: `table`, `thead`, `tbody`, `tr`, `th`, `td`
 - Links: relative URLs, HTTP(S), and `mailto`; all links receive a fixed safe `rel`
-- Images: local `/uploads/` JPEG/PNG/WebP files or HTTP(S) URLs
+- Images: generated files below the configured upload URL or HTTP(S) URLs
 
 All other elements, attributes, classes, inline styles, scripts, embedded objects, and event handlers are removed or safely unwrapped.
 
@@ -119,7 +208,7 @@ All other elements, attributes, classes, inline styles, scripts, embedded object
 
 Browser normalization is only a user-experience feature. `POST /api/save.php` independently rejects or strips unsupported markup and is
 the only path to saved HTML. The endpoint limit is 1 MB. A non-empty validated
-`fileName` replaces `stories-repo/<fileName>.html`; an empty `fileName` returns
+`fileName` replaces `<configured story directory>/<fileName>.html`; an empty `fileName` returns
 the sanitized preview without writing a story file.
 
 `POST /api/upload-image.php` accepts JPEG, PNG, WebP, GIF, and SVG files up to 5 MB,
@@ -129,7 +218,7 @@ directory. Unsupported-file errors include the detected MIME type and observed
 file path.
 
 When saving, `RemoteImageImporter` also downloads supported remote images copied
-from another page and rewrites their `src` values to `/uploads/...`. Domains in
+from another page and rewrites their `src` values below the configured upload URL. Domains in
 `config/image-import.php` remain externally linked. Downloads reject non-image
 content, private/reserved network targets, redirects, oversized files, and more
 than the configured image count. If one referenced image cannot be imported,
