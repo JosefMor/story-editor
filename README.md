@@ -99,6 +99,9 @@ values. The example uses `/story-editor/` and includes the equivalent root
 virtual-host behavior by changing its defined base path to `""`. Serve `public/`
 at the selected URL prefix and alias `api/` below that same prefix. Do not expose
 the project root, source files, fixtures, package files, or story directory.
+For document-root installations without the optional `/api/` alias, the
+matching bridge entry points below `public/api/` invoke the same server-side
+validated endpoints.
 
 After deployment, keep writable permissions narrowly scoped:
 
@@ -203,6 +206,19 @@ Set Apache/FPM or shell environment variables directly. The application does
 not load a dotenv file, so no secret-bearing local environment file is needed.
 `npm run build` reads the same PHP path configuration and creates the configured
 writable directories.
+
+## Configuration diagnostics
+
+Open `diagnostics.php` on the configured Apache development host to inspect paths,
+permissions, PHP extensions, upload limits, and functional HTML/image storage.
+Each generated story and image is removed after verification. The page also
+accepts a real browser image upload to test the exact `move_uploaded_file()` path.
+
+Diagnostics are available automatically to loopback clients. For other
+development addresses, set a strong `STORY_EDITOR_DIAGNOSTICS_TOKEN` in the
+Apache/PHP environment and open
+`diagnostics.php?token=<the configured token>`. Do not enable this diagnostics
+token on a public production host.
 
 ## Prototype flow
 

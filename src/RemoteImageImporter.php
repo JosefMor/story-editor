@@ -36,6 +36,16 @@ final class RemoteImageImporter
 
         foreach ($images as $image) {
             $url = trim($image->getAttribute('src'));
+            if (str_starts_with(strtolower($url), 'data:image/')) {
+                $localUrl = self::importDataUrl(
+                    $url,
+                    $uploadDirectory,
+                    $uploadReference,
+                    $config['max_file_bytes']
+                );
+                $image->setAttribute('src', $localUrl);
+                continue;
+            }
             if (!self::isRemoteUrl($url) || self::isExcludedDomain($url, $excludedDomains)) {
                 continue;
             }
@@ -58,6 +68,44 @@ final class RemoteImageImporter
             $output .= $document->saveHTML($child);
         }
         return trim($output);
+    }
+
+    private static function importDataUrl(
+        string $url,
+        string $uploadDirectory,
+        string $uploadReference,
+        int $maxBytes
+    ): string {
+        if (preg_match(
+            '#\Adata:image/(?:jpeg|png|webp|gif|svg\+xml);base64,([A-Za-z0-9+/=]+)\z#i',
+            $url,
+            $matches
+        ) !== 1) {
+            throw new InvalidArgumentException('Invalid embedded image data.');
+        }
+        $data = base64_decode($matches[1], true);
+        if ($data === false || strlen($data) > $maxBytes) {
+            throw new InvalidArgumentException('Embedded image is invalid or exceeds the configured size limit.');
+        }
+        if (!is_dir($uploadDirectory) && !mkdir($uploadDirectory, 0777, true) && !is_dir($uploadDirectory)) {
+            throw new RuntimeException('Cannot create upload directory.');
+        }
+        $temporaryFile = tempnam($uploadDirectory, '.story-image-');
+        if ($temporaryFile === false || file_put_contents($temporaryFile, $data) === false) {
+            throw new RuntimeException('Cannot create embedded image file.');
+        }
+        try {
+            $image = ImageValidator::validate($temporaryFile);
+            $filename = bin2hex(random_bytes(16)) . '.' . $image['extension'];
+            if (!rename($temporaryFile, $uploadDirectory . '/' . $filename)) {
+                throw new RuntimeException('Cannot finalize embedded image.');
+            }
+            return $uploadReference . $filename;
+        } finally {
+            if (is_file($temporaryFile)) {
+                unlink($temporaryFile);
+            }
+        }
     }
 
     /**
@@ -102,9 +150,16 @@ final class RemoteImageImporter
             throw new RuntimeException('Cannot create upload directory.');
         }
 
-        $temporaryFile = tempnam(sys_get_temp_dir(), 'story-image-');
+        // Keep validation and finalization on the destination filesystem.
+        // rename() from the system temporary directory can be denied by filesystem
+        // policy even when the PHP process can create files in the upload directory.
+        $temporaryFile = tempnam($uploadDirectory, '.story-image-');
         if ($temporaryFile === false) {
-            throw new RuntimeException('Cannot create temporary image file.');
+            throw new RuntimeException(sprintf(
+                'Cannot create temporary image file in upload directory "%s" (writable=%s).',
+                $uploadDirectory,
+                is_writable($uploadDirectory) ? 'yes' : 'no'
+            ));
         }
 
         try {
@@ -149,8 +204,16 @@ final class RemoteImageImporter
             }
 
             $filename = bin2hex(random_bytes(16)) . '.' . $image['extension'];
-            if (!rename($temporaryFile, $uploadDirectory . '/' . $filename)) {
-                throw new RuntimeException('Cannot store imported image.');
+            $destination = $uploadDirectory . '/' . $filename;
+            if (!rename($temporaryFile, $destination)) {
+                $error = error_get_last();
+                throw new RuntimeException(sprintf(
+                    'Cannot finalize imported image from "%s" to "%s" (directory writable=%s): %s',
+                    $temporaryFile,
+                    $destination,
+                    is_writable($uploadDirectory) ? 'yes' : 'no',
+                    $error['message'] ?? 'unknown filesystem error'
+                ));
             }
             return $uploadReference . $filename;
         } finally {

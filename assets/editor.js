@@ -25,6 +25,32 @@ const legacyUploadsUrls = JSON.parse(
   document.querySelector('meta[name="story-editor-legacy-uploads-urls"]')?.content || '["/uploads/"]'
 );
 const appUrl = path => `${basePath}/${path.replace(/^\/+/, '')}`;
+let savedFingerprint = '';
+let isDirty = false;
+
+async function readJsonResponse(response, fallbackMessage) {
+  const text = await response.text();
+  let result;
+  try {
+    result = JSON.parse(text);
+  } catch {
+    console.error('Expected JSON from the story editor API.', {
+      url: response.url,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      bodyPreview: text.slice(0, 200),
+    });
+    throw new Error(`${fallbackMessage}. The server returned an invalid response.`);
+  }
+  if (!response.ok) {
+    throw new Error(
+      typeof result.error === 'string' && result.error
+        ? result.error
+        : fallbackMessage
+    );
+  }
+  return result;
+}
 
 function normalizeHtml(html) {
   const source = new DOMParser().parseFromString(html, 'text/html');
@@ -118,6 +144,7 @@ function sanitizeUrl(value) {
 
 function normalizeImageSource(value) {
   if (!value) return '';
+  if (/^data:image\/(?:jpeg|png|webp|gif|svg\+xml);base64,/i.test(value)) return value;
   const prefixes = ['uploads/', uploadsUrl, ...legacyUploadsUrls];
   for (const prefix of new Set(prefixes)) {
     if (value.startsWith(prefix)) {
@@ -181,6 +208,11 @@ const RestrictedImage = Image.extend({
         parseHTML: element => element.tagName.toLowerCase() === 'figure',
         renderHTML: () => ({}),
       },
+      href: {
+        default: '',
+        parseHTML: element => element.closest('a')?.getAttribute('href') || '',
+        renderHTML: () => ({}),
+      },
     };
   },
   parseHTML() {
@@ -206,12 +238,41 @@ const RestrictedImage = Image.extend({
       alt: node.attrs.alt || '',
       class: node.attrs.class || 'article-image',
     };
-    if (!node.attrs.showCaption) {
-      return ['img', attributes];
-    }
-    return ['figure', { class: 'article-image-figure', 'data-image-figure': '' }, [
+    const image = node.attrs.showCaption
+      ? ['figure', { class: 'article-image-figure', 'data-image-figure': '' }, [
       'img', attributes,
-    ], ['figcaption', node.attrs.alt || '']];
+      ], ['figcaption', node.attrs.alt || '']]
+      : ['img', attributes];
+    return node.attrs.href
+      ? ['a', { href: node.attrs.href, rel: 'noopener noreferrer nofollow' }, image]
+      : image;
+  },
+});
+
+const StoryTable = Table.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      width: {
+        default: 'full',
+        parseHTML: element => element.dataset.width || 'full',
+        renderHTML: attributes => ({
+          'data-width': attributes.width,
+          class: attributes.width === 'auto' ? 'story-table story-table-auto' : 'story-table story-table-full',
+        }),
+      },
+      borders: {
+        default: true,
+        parseHTML: element => element.dataset.borders !== 'false',
+        renderHTML: attributes => ({
+          'data-borders': attributes.borders ? 'true' : 'false',
+          border: attributes.borders ? '1' : '0',
+          class: attributes.borders
+            ? `story-table story-table-${attributes.width === 'auto' ? 'auto' : 'full'}`
+            : `story-table story-table-borderless story-table-${attributes.width === 'auto' ? 'auto' : 'full'}`,
+        }),
+      },
+    };
   },
 });
 
@@ -225,9 +286,9 @@ const editor = new Editor({
       strike: false,
       codeBlock: false,
     }),
-    RestrictedImage.configure({ allowBase64: false }),
+    RestrictedImage.configure({ allowBase64: true }),
     ImageGallery,
-    Table.configure({ resizable: false }),
+    StoryTable.configure({ resizable: true }),
     TableRow,
     TableHeader,
     TableCell,
@@ -245,56 +306,128 @@ const editor = new Editor({
 document.querySelectorAll('[data-command]').forEach(button => {
   button.addEventListener('click', () => {
     const command = button.dataset.command;
-    if (command === 'heading2') {
-      editor.chain().focus().toggleHeading({ level: 2 }).run();
-    } else if (command === 'heading3') {
-      editor.chain().focus().toggleHeading({ level: 3 }).run();
-    } else if (command === 'link') {
-      const url = window.prompt('Link URL', editor.getAttributes('link').href || '');
-      if (url === null) return;
-      if (url === '') editor.chain().focus().unsetLink().run();
-      else editor.chain().focus().setLink({ href: sanitizeUrl(url) }).run();
-    } else if (command === 'image') {
-      document.querySelector('#image-file').click();
-    } else if (command === 'insertTable') {
-      insertTable();
-    } else if (command === 'toggleHtml') {
-      toggleHtmlEditor();
-    } else if (command === 'cleanSpacing') {
-      cleanSpacing();
-    } else if (command === 'normalText') {
-      editor.chain().focus().clearNodes().unsetAllMarks().run();
-    } else if (command === 'undoReload') {
-      reloadSavedDocument();
-    } else {
-      editor.chain().focus()[command]().run();
+    try {
+      if (command === 'heading2') {
+        editor.chain().focus().toggleHeading({ level: 2 }).run();
+      } else if (command === 'heading3') {
+        editor.chain().focus().toggleHeading({ level: 3 }).run();
+      } else if (command === 'link') {
+        const selectedImage = isImageSelected();
+        const currentUrl = selectedImage
+          ? editor.state.selection.node.attrs.href || ''
+          : editor.getAttributes('link').href || '';
+        const url = window.prompt('Link URL', currentUrl);
+        if (url === null) return;
+        if (url === '') {
+          if (selectedImage) {
+            editor.commands.updateAttributes('image', { href: '' });
+          } else {
+            editor.chain().focus().unsetLink().run();
+          }
+        } else {
+          const safeUrl = sanitizeUrl(url);
+          if (!safeUrl) {
+            showStatus('Enter a valid HTTP, HTTPS, relative, or mail link.', true);
+            return;
+          }
+          if (selectedImage) {
+            editor.commands.updateAttributes('image', { href: safeUrl });
+          } else {
+            editor.chain().focus().setLink({ href: safeUrl }).run();
+          }
+        }
+      } else if (command === 'image') {
+        document.querySelector('#image-file').click();
+      } else if (command === 'insertTable') {
+        insertTable();
+        return;
+      } else if (command === 'toggleHtml') {
+        toggleHtmlEditor();
+      } else if (command === 'cleanSpacing') {
+        cleanSpacing();
+        return;
+      } else if (command === 'normalText') {
+        editor.chain().focus().clearNodes().unsetAllMarks().run();
+      } else if (command === 'undoReload') {
+        reloadSavedDocument();
+        return;
+      } else {
+        const didRun = editor.chain().focus()[command]().run();
+        if (!didRun) {
+          showStatus('This command cannot be applied at the current selection.', true);
+          return;
+        }
+      }
+      showStatus(`${button.textContent.trim()} applied.`);
+    } catch (error) {
+      console.error(`Editor command "${command}" failed.`, error);
+      showStatus('The editor could not complete this action.', true);
     }
   });
 });
 
 editor.on('selectionUpdate', updateImageControls);
-editor.on('transaction', updateImageControls);
+editor.on('transaction', () => {
+  updateImageControls();
+  updateTableControls();
+  updateHistoryControls();
+});
 updateImageControls();
+updateTableControls();
+updateHistoryControls();
+editor.on('update', () => {
+  markUnsaved();
+  updatePreview(editor.getHTML());
+});
+document.querySelector('#file-name').addEventListener('input', markUnsaved);
+document.querySelector('#history-undo').addEventListener('click', () => {
+  const applied = editor.chain().focus().undo().run();
+  showStatus(applied ? 'Last edit undone.' : 'Nothing to undo.', !applied);
+});
+document.querySelectorAll('[data-table-command]').forEach(button => {
+  button.addEventListener('click', () => runTableCommand(button.dataset.tableCommand));
+});
+document.querySelectorAll('[data-cell-align]').forEach(button => {
+  button.addEventListener('click', () => setCellAlignment(button.dataset.cellAlign));
+});
+document.querySelector('#table-borders').addEventListener('change', event => {
+  updateTableAttributes({ borders: event.target.checked });
+});
+document.querySelector('#table-width').addEventListener('change', event => {
+  updateTableAttributes({ width: event.target.value });
+});
 
 document.querySelector('#image-alt').addEventListener('input', event => {
   if (!isImageSelected()) return;
-  editor.chain().focus().updateAttributes('image', { alt: event.target.value.trim().slice(0, 500) }).run();
+  editor.commands.updateAttributes('image', {
+    alt: event.target.value.slice(0, 500),
+  });
 });
-document.querySelector('#image-full-width').addEventListener('click', () => updateImageClass('article-image article-image-full'));
+document.querySelector('#image-full-width').addEventListener('click', () => {
+  if (updateImageClass('article-image article-image-full')) showStatus('Image width updated.');
+});
 document.querySelector('#image-delete').addEventListener('click', () => {
-  if (isImageSelected()) editor.chain().focus().deleteSelection().run();
+  if (isImageSelected()) {
+    editor.chain().focus().deleteSelection().run();
+    showStatus('Selected image deleted.');
+  }
 });
 document.querySelector('#image-caption').addEventListener('click', () => {
   if (!isImageSelected()) return;
   editor.chain().focus().updateAttributes('image', {
     showCaption: !editor.state.selection.node.attrs.showCaption,
   }).run();
+  showStatus('Image caption updated.');
 });
 document.querySelector('#gallery-2').addEventListener('click', () => groupFollowingImages(2));
 document.querySelector('#gallery-3').addEventListener('click', () => groupFollowingImages(3));
-document.querySelector('#html-cancel').addEventListener('click', closeHtmlEditor);
+document.querySelector('#html-cancel').addEventListener('click', () => {
+  closeHtmlEditor();
+  showStatus('HTML changes cancelled.');
+});
 document.querySelector('#html-apply').addEventListener('click', () => {
   editor.commands.setContent(normalizeHtml(document.querySelector('#html-source').value));
+  cleanSpacing(false);
   closeHtmlEditor();
   showStatus('HTML applied locally. Save to validate it on the server.');
 });
@@ -315,6 +448,7 @@ document.querySelectorAll('[data-preview-width]').forEach(button => {
     document.querySelectorAll('[data-preview-width]').forEach(candidate => {
       candidate.classList.toggle('active', candidate === button);
     });
+    showStatus(`Preview width set to ${width === 'auto' ? 'fit' : `${width} pixels`}.`);
   });
 });
 
@@ -326,9 +460,10 @@ document.querySelector('#image-file').addEventListener('change', async event => 
   form.append('image', file);
   try {
     const response = await fetch(appUrl('api/upload-image.php'), { method: 'POST', body: form });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Upload failed');
+    const result = await readJsonResponse(response, 'Upload failed');
     editor.chain().focus().setImage({ src: result.url, alt }).run();
+    cleanSpacing(false);
+    showStatus('Image uploaded and inserted.');
   } catch (error) {
     showStatus(error.message, true);
   } finally {
@@ -338,6 +473,10 @@ document.querySelector('#image-file').addEventListener('change', async event => 
 
 document.querySelector('#editor-form').addEventListener('submit', async event => {
   event.preventDefault();
+  await saveStory();
+});
+
+async function saveStory() {
   try {
     const response = await fetch(appUrl('api/save.php'), {
       method: 'POST',
@@ -347,33 +486,134 @@ document.querySelector('#editor-form').addEventListener('submit', async event =>
         fileName: document.querySelector('#file-name').value.trim(),
       }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Save failed');
+    const result = await readJsonResponse(response, 'Save failed');
     editor.commands.setContent(result.html);
-    document.querySelector('#html-preview').innerHTML = result.html;
-    document.querySelector('#clean-output').textContent = result.html;
+    updatePreview(result.html);
+    displayApprovedHtml(result.html);
+    markSaved();
     const destination = result.savedTo ? ` Saved as ${result.savedTo}.` : ' File was not saved because File Name is empty.';
     showStatus(`Saved clean HTML (${result.savedBytes} bytes).${destination}`);
+  } catch (error) {
+    showStatus(error.message, true);
+    return false;
+  }
+  return true;
+}
+
+document.querySelector('#fixture-select').addEventListener('change', async event => {
+  if (!event.target.value) return;
+  try {
+    const response = await fetch(appUrl(`fixtures/${encodeURIComponent(event.target.value)}`));
+    if (!response.ok) throw new Error('Fixture could not be loaded.');
+    editor.commands.setContent(normalizeHtml(await response.text()));
+    cleanSpacing(false);
+    showStatus(`Loaded ${event.target.value}.`);
   } catch (error) {
     showStatus(error.message, true);
   }
 });
 
-document.querySelector('#fixture-select').addEventListener('change', async event => {
-  if (!event.target.value) return;
-  const response = await fetch(appUrl(`fixtures/${encodeURIComponent(event.target.value)}`));
-  if (!response.ok) {
-    showStatus('Fixture could not be loaded.', true);
+document.querySelector('#html-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 10_000_000) throw new Error('HTML file exceeds 10 MB.');
+    editor.commands.setContent(normalizeHtml(await file.text()));
+    cleanSpacing(false);
+    showStatus(`Imported ${file.name}. Save to upload embedded images.`);
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    event.target.value = '';
+  }
+});
+
+document.querySelector('#google-doc-import').addEventListener('click', async () => {
+  const url = document.querySelector('#google-doc-url').value.trim();
+  if (!url) {
+    showStatus('Enter a Google Docs URL.', true);
     return;
   }
-  editor.commands.setContent(normalizeHtml(await response.text()));
-  showStatus(`Loaded ${event.target.value}`);
+  try {
+    const response = await fetch(appUrl('api/import-html.php'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const result = await readJsonResponse(response, 'Google Docs import failed');
+    editor.commands.setContent(normalizeHtml(result.html));
+    cleanSpacing(false);
+    showStatus('Google Docs HTML imported. Save to upload embedded or remote images.');
+  } catch (error) {
+    showStatus(error.message, true);
+  }
 });
 
 function showStatus(message, isError = false) {
   const status = document.querySelector('#status');
   status.className = `alert ${isError ? 'alert-danger' : 'alert-success'}`;
   status.textContent = message;
+}
+
+function documentFingerprint() {
+  return JSON.stringify({
+    html: editor.getHTML(),
+    fileName: document.querySelector('#file-name').value.trim(),
+  });
+}
+
+function markSaved() {
+  savedFingerprint = documentFingerprint();
+  isDirty = false;
+}
+
+function markUnsaved() {
+  isDirty = documentFingerprint() !== savedFingerprint;
+}
+
+window.addEventListener('beforeunload', event => {
+  if (!isDirty) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
+let pendingNavigation = '';
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href]');
+  if (!isDirty || !link || link.target === '_blank' || event.defaultPrevented) return;
+  event.preventDefault();
+  pendingNavigation = link.href;
+  document.querySelector('#leave-dialog').classList.remove('d-none');
+});
+document.querySelector('#leave-cancel').addEventListener('click', () => {
+  pendingNavigation = '';
+  document.querySelector('#leave-dialog').classList.add('d-none');
+});
+document.querySelector('#leave-discard').addEventListener('click', () => {
+  isDirty = false;
+  window.location.assign(pendingNavigation);
+});
+document.querySelector('#leave-save').addEventListener('click', async event => {
+  event.currentTarget.disabled = true;
+  const saved = await saveStory();
+  event.currentTarget.disabled = false;
+  if (saved && pendingNavigation) window.location.assign(pendingNavigation);
+});
+
+function updatePreview(html) {
+  const preview = document.querySelector('#html-preview');
+  preview.innerHTML = html;
+  const firstParagraph = preview.querySelector('p');
+  if (firstParagraph) {
+    const divider = document.createElement('hr');
+    divider.className = 'preview-divider';
+    firstParagraph.after(divider);
+  }
+  const text = preview.textContent.replace(/\s+/g, ' ').trim();
+  const words = text === '' ? 0 : text.split(' ').length;
+  const images = preview.querySelectorAll('img').length;
+  document.querySelector('#preview-counts').textContent =
+    `${text.length} characters · ${words} words · ${images} images`;
 }
 
 function isImageSelected() {
@@ -386,6 +626,51 @@ function updateImageControls() {
   controls.classList.toggle('d-none', !selected);
   if (!selected) return;
   document.querySelector('#image-alt').value = editor.state.selection.node.attrs.alt || '';
+}
+
+function updateHistoryControls() {
+  document.querySelector('#history-undo').disabled = !editor.can().undo();
+}
+
+function isInTable() {
+  return findNodeType(editor.state.selection.$from, 'tableCell') !== null
+    || findNodeType(editor.state.selection.$from, 'tableHeader') !== null;
+}
+
+function findNodeType(position, type) {
+  for (let depth = position.depth; depth > 0; depth -= 1) {
+    if (position.node(depth).type.name === type) return position.node(depth);
+  }
+  return null;
+}
+
+function updateTableControls() {
+  document.querySelector('#table-controls').classList.toggle('d-none', !isInTable());
+  if (!isInTable()) return;
+  const table = findNodeType(editor.state.selection.$from, 'table');
+  if (!table) return;
+  document.querySelector('#table-borders').checked = table.attrs.borders !== false;
+  document.querySelector('#table-width').value = table.attrs.width || 'full';
+}
+
+function updateTableAttributes(attributes) {
+  if (!isInTable()) return;
+  const applied = editor.commands.updateAttributes('table', attributes);
+  showStatus(applied ? 'Table appearance updated.' : 'Place the cursor in a table first.', !applied);
+}
+
+function setCellAlignment(alignment) {
+  const command = editor.chain().focus().setCellAttribute('align', alignment).run();
+  showStatus(command ? `Cell alignment set to ${alignment}.` : 'Cell alignment could not be changed.', !command);
+}
+
+function runTableCommand(command) {
+  if (!isInTable()) {
+    showStatus('Place the cursor in a table first.', true);
+    return;
+  }
+  const applied = editor.chain().focus()[command]().run();
+  showStatus(applied ? 'Table updated.' : 'That table operation is not available here.', !applied);
 }
 
 function reloadSavedDocument() {
@@ -404,12 +689,17 @@ function insertParagraphTemplate() {
   }
   const templates = JSON.parse(document.querySelector('#paragraph-templates').textContent);
   const template = templates[name];
-  if (!template) return;
+  if (!template) {
+    showStatus('The selected paragraph template could not be loaded.', true);
+    return;
+  }
   const { from, to, empty } = editor.state.selection;
   const selectedText = empty ? 'vlozte text' : editor.state.doc.textBetween(from, to, ' ');
   const html = normalizeHtml(template.replaceAll('{{text}}', escapeHtml(selectedText)));
   if (empty) editor.chain().focus().insertContent(html).run();
   else editor.chain().focus().insertContentAt({ from, to }, html).run();
+  cleanSpacing(false);
+  showStatus(`Inserted the ${name} paragraph template.`);
 }
 
 function escapeHtml(value) {
@@ -429,8 +719,7 @@ async function startImageCrop() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: source }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Remote image import failed');
+      const result = await readJsonResponse(response, 'Remote image import failed');
       source = result.url;
       if (/^https?:\/\//i.test(source)) {
         throw new Error('The configured domain is excluded from local imports and cannot be cropped.');
@@ -473,10 +762,10 @@ async function saveCroppedImage() {
     const form = new FormData();
     form.append('image', blob, 'cropped.png');
     const response = await fetch(appUrl('api/upload-image.php'), { method: 'POST', body: form });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Cropped image upload failed');
+    const result = await readJsonResponse(response, 'Cropped image upload failed');
     closeCropDialog();
     editor.chain().focus().setImage({ src: result.url, alt, class: 'article-image' }).run();
+    cleanSpacing(false);
     showStatus('Cropped image inserted as a new image.');
   } catch (error) {
     showStatus(error.message, true);
@@ -484,9 +773,8 @@ async function saveCroppedImage() {
 }
 
 function updateImageClass(value) {
-  if (isImageSelected()) {
-    editor.chain().focus().updateAttributes('image', { class: value }).run();
-  }
+  if (!isImageSelected()) return false;
+  return editor.chain().focus().updateAttributes('image', { class: value }).run();
 }
 
 function groupFollowingImages(columns) {
@@ -516,6 +804,7 @@ function groupFollowingImages(columns) {
   );
   editor.view.dispatch(state.tr.replaceWith(start, end, gallery).scrollIntoView());
   editor.commands.focus();
+  showStatus(`Created a ${columns}-image gallery.`);
 }
 
 function insertTable() {
@@ -526,6 +815,8 @@ function insertTable() {
     return;
   }
   editor.chain().focus().insertTable({ rows, cols: columns, withHeaderRow: true }).run();
+  cleanSpacing(false);
+  showStatus(`Inserted a ${rows} by ${columns} table.`);
 }
 
 function toggleHtmlEditor() {
@@ -560,7 +851,7 @@ function formatHtml(html) {
     if (voidTags.has(tag)) {
       return indent + element.outerHTML.replace(/<\/[^>]+>$/, '');
     }
-    if (inlineTags.has(tag) || node.childNodes.length === 1 && node.firstChild.nodeType === Node.TEXT_NODE) {
+    if (inlineTags.has(tag)) {
       return indent + node.outerHTML;
     }
 
@@ -582,7 +873,15 @@ function closeHtmlEditor() {
   document.querySelector('#html-source-panel').classList.add('d-none');
 }
 
-function cleanSpacing() {
+function displayApprovedHtml(html) {
+  document.querySelector('#clean-output').textContent = formatHtml(html);
+}
+
+displayApprovedHtml(document.querySelector('#clean-output').textContent);
+updatePreview(editor.getHTML());
+markSaved();
+
+function cleanSpacing(announce = true) {
   const container = document.createElement('div');
   container.innerHTML = editor.getHTML();
   container.querySelectorAll('br + br').forEach(lineBreak => lineBreak.remove());
@@ -594,7 +893,7 @@ function cleanSpacing() {
     paragraph.innerHTML = paragraph.innerHTML.replace(/(?:&nbsp;|\s){3,}/g, ' ');
   });
   editor.commands.setContent(container.innerHTML);
-  showStatus('Excess empty paragraphs, line breaks, and spaces were removed.');
+  if (announce) showStatus('Excess empty paragraphs, line breaks, and spaces were removed.');
 }
 
 window.storyEditor = editor;

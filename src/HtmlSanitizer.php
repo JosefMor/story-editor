@@ -109,6 +109,29 @@ final class HtmlSanitizer
                     ? 'article-image article-image-full'
                     : 'article-image';
             }
+        } elseif ($tag === 'table') {
+            $width = $element->getAttribute('data-width') === 'auto' ? 'auto' : 'full';
+            $borders = $element->getAttribute('data-borders') !== 'false';
+            $allowed['data-width'] = $width;
+            $allowed['data-borders'] = $borders ? 'true' : 'false';
+            $allowed['border'] = $borders ? '1' : '0';
+            $allowed['class'] = implode(' ', array_filter([
+                'story-table',
+                'story-table-' . $width,
+                $borders ? '' : 'story-table-borderless',
+            ]));
+            if ($width === 'full') {
+                $allowed['width'] = '100%';
+            }
+        } elseif (in_array($tag, ['th', 'td'], true)) {
+            $alignment = strtolower($element->getAttribute('data-align'));
+            if ($alignment === '' && preg_match('/(?:^|;)\s*text-align\s*:\s*(left|center|right)\s*(?:;|$)/i', $element->getAttribute('style'), $matches) === 1) {
+                $alignment = strtolower($matches[1]);
+            }
+            if (in_array($alignment, ['left', 'center', 'right'], true)) {
+                $allowed['data-align'] = $alignment;
+                $allowed['style'] = 'text-align:' . $alignment;
+            }
         } elseif ($tag === 'figure') {
             if ($element->hasAttribute('data-image-figure')) {
                 $allowed['data-image-figure'] = '';
