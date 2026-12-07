@@ -5,18 +5,21 @@ import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
+import Youtube from '@tiptap/extension-youtube';
+import Audio from '@tiptap/extension-audio';
 import { NodeSelection, Plugin } from '@tiptap/pm/state';
 import Cropper from 'cropperjs';
+import { audioConfig, youtubeConfig } from './media-config.js';
 import 'cropperjs/dist/cropper.css';
 
 const allowedElements = new Set([
   'p', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
-  'strong', 'b', 'em', 'i', 'br', 'a', 'img', 'table', 'thead', 'tbody',
+  'strong', 'b', 'em', 'i', 'br', 'hr', 'a', 'img', 'audio', 'iframe', 'table', 'thead', 'tbody',
   'tr', 'th', 'td', 'figure', 'figcaption',
 ]);
 const unwrapElements = new Set(['span', 'div', 'section', 'article', 'font']);
 const removeWithContent = new Set([
-  'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+  'script', 'style', 'object', 'embed', 'svg', 'math',
   'template', 'noscript',
 ]);
 const basePath = document.querySelector('meta[name="story-editor-base-path"]')?.content || '';
@@ -71,13 +74,29 @@ function normalizeHtml(html) {
     }
     if (tag === 'div' && node.hasAttribute('data-image-gallery')) {
       const columns = Number(node.dataset.columns);
-      if (![2, 3].includes(columns)) return;
+      if (![2, 3, 4].includes(columns)) return;
       const gallery = document.createElement('div');
       gallery.dataset.imageGallery = '';
       gallery.dataset.columns = String(columns);
       gallery.className = `image-gallery image-gallery-${columns}`;
       [...node.childNodes].forEach(child => appendNode(child, gallery));
       parent.append(gallery);
+      return;
+    }
+    if (tag === 'div' && node.hasAttribute('data-youtube-video')) {
+      const iframe = node.querySelector('iframe');
+      if (!iframe || !isAllowedYoutubeUrl(iframe.getAttribute('src'))) return;
+      const wrapper = document.createElement('div');
+      wrapper.dataset.youtubeVideo = '';
+      const cleanIframe = document.createElement('iframe');
+      cleanIframe.src = iframe.getAttribute('src');
+      cleanIframe.width = '560';
+      cleanIframe.height = '315';
+      cleanIframe.allowFullscreen = true;
+      cleanIframe.className = 'story-youtube';
+      cleanIframe.title = 'YouTube video';
+      wrapper.append(cleanIframe);
+      parent.append(wrapper);
       return;
     }
     if (tag === 'h1' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
@@ -109,8 +128,39 @@ function normalizeHtml(html) {
       clean.setAttribute('src', imageSource);
       clean.setAttribute('alt', (node.getAttribute('alt') || '').trim().slice(0, 500));
     }
+    if (tag === 'audio') {
+      const src = sanitizeMediaUrl(node.getAttribute('src'));
+      if (!src) return;
+      clean.setAttribute('src', src);
+      clean.setAttribute('controls', '');
+      clean.setAttribute('preload', 'metadata');
+      clean.setAttribute('class', 'story-audio');
+    }
     if (tag === 'figure') {
       clean.setAttribute('class', 'article-image-figure');
+    }
+
+    function sanitizeMediaUrl(value) {
+      if (!value) return '';
+      try {
+        const url = new URL(value, window.location.href);
+        if (!['http:', 'https:'].includes(url.protocol)) return '';
+        if (!/\.(?:mp3|ogg|oga|wav|m4a|aac)(?:$|\?)/i.test(url.pathname)) return '';
+        return url.href;
+      } catch {
+        return '';
+      }
+    }
+
+    function isAllowedYoutubeUrl(value) {
+      try {
+        const url = new URL(value);
+        return url.protocol === 'https:'
+          && ['www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com'].includes(url.hostname)
+          && url.pathname.startsWith('/embed/');
+      } catch {
+        return false;
+      }
     }
 
     [...node.childNodes].forEach(child => appendNode(child, clean));
@@ -276,17 +326,51 @@ const StoryTable = Table.extend({
   },
 });
 
+const StyledParagraph = TiptapNode.create({
+  name: 'paragraph',
+  group: 'block',
+  content: 'inline*',
+  defining: true,
+  addCommands() {
+    return {
+      setParagraph: () => ({ commands }) => commands.setNode(this.name),
+    };
+  },
+  addAttributes() {
+    return {
+      paragraphClass: {
+        default: '',
+        parseHTML: element => ['lead', 'note', 'quote', 'caption'].includes(element.className)
+          ? element.className
+          : '',
+        renderHTML: attributes => attributes.paragraphClass
+          ? { class: attributes.paragraphClass }
+          : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'p' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['p', HTMLAttributes, 0];
+  },
+});
+
 const editorElement = document.querySelector('#editor');
 const editor = new Editor({
   element: editorElement,
   extensions: [
     StarterKit.configure({
       heading: { levels: [2, 3] },
-      horizontalRule: false,
+      paragraph: false,
       strike: false,
       codeBlock: false,
     }),
     RestrictedImage.configure({ allowBase64: true }),
+    Youtube.configure(youtubeConfig),
+    Audio.configure(audioConfig),
+    StyledParagraph,
     ImageGallery,
     StoryTable.configure({ resizable: true }),
     TableRow,
@@ -338,6 +422,20 @@ document.querySelectorAll('[data-command]').forEach(button => {
         }
       } else if (command === 'image') {
         document.querySelector('#image-file').click();
+      } else if (command === 'youtube') {
+        const url = window.prompt('YouTube video URL');
+        if (url === null) return;
+        if (!editor.chain().focus().setYoutubeVideo({ src: url }).run()) {
+          showStatus('Enter a valid YouTube video URL.', true);
+          return;
+        }
+      } else if (command === 'audio') {
+        const url = window.prompt('Remote audio URL (mp3, ogg, wav, m4a, or aac)');
+        if (url === null) return;
+        if (!editor.chain().focus().setAudio({ src: url }).run()) {
+          showStatus('Enter a valid remote audio URL.', true);
+          return;
+        }
       } else if (command === 'insertTable') {
         insertTable();
         return;
@@ -347,7 +445,9 @@ document.querySelectorAll('[data-command]').forEach(button => {
         cleanSpacing();
         return;
       } else if (command === 'normalText') {
-        editor.chain().focus().clearNodes().unsetAllMarks().run();
+        editor.chain().focus().setParagraph().updateAttributes('paragraph', {
+          paragraphClass: '',
+        }).unsetAllMarks().run();
       } else if (command === 'undoReload') {
         reloadSavedDocument();
         return;
@@ -366,15 +466,21 @@ document.querySelectorAll('[data-command]').forEach(button => {
   });
 });
 
-editor.on('selectionUpdate', updateImageControls);
+editor.on('selectionUpdate', () => {
+  updateImageControls();
+  updateTableControls();
+  updateToolbarState();
+});
 editor.on('transaction', () => {
   updateImageControls();
   updateTableControls();
   updateHistoryControls();
+  updateToolbarState();
 });
 updateImageControls();
 updateTableControls();
 updateHistoryControls();
+updateToolbarState();
 editor.on('update', () => {
   markUnsaved();
   updatePreview(editor.getHTML());
@@ -421,6 +527,25 @@ document.querySelector('#image-caption').addEventListener('click', () => {
 });
 document.querySelector('#gallery-2').addEventListener('click', () => groupFollowingImages(2));
 document.querySelector('#gallery-3').addEventListener('click', () => groupFollowingImages(3));
+document.querySelector('#gallery-4').addEventListener('click', () => groupFollowingImages(4));
+document.querySelector('#toggle-invisibles').addEventListener('click', event => {
+  const visible = editorElement.querySelector('.ProseMirror')?.parentElement?.classList.toggle('show-invisibles');
+  event.currentTarget.classList.toggle('active', visible);
+  event.currentTarget.setAttribute('aria-pressed', visible ? 'true' : 'false');
+  showStatus(visible ? 'Invisible-character markers shown.' : 'Invisible-character markers hidden.');
+});
+document.querySelector('#paragraph-style').addEventListener('change', event => {
+  const value = event.target.value;
+  const attributes = { paragraphClass: value };
+  const applied = editor.isActive('paragraph')
+    ? editor.chain().focus().updateAttributes('paragraph', attributes).run()
+    : editor.chain().focus().setParagraph().updateAttributes('paragraph', attributes).run();
+  if (!applied) {
+    showStatus('The paragraph style could not be changed.', true);
+    return;
+  }
+  showStatus(value ? `Paragraph style set to ${event.target.selectedOptions[0].text}.` : 'Paragraph style removed.');
+});
 document.querySelector('#html-cancel').addEventListener('click', () => {
   closeHtmlEditor();
   showStatus('HTML changes cancelled.');
@@ -630,6 +755,27 @@ function updateImageControls() {
 
 function updateHistoryControls() {
   document.querySelector('#history-undo').disabled = !editor.can().undo();
+}
+
+function updateToolbarState() {
+  const activeCommands = {
+    heading2: editor.isActive('heading', { level: 2 }),
+    heading3: editor.isActive('heading', { level: 3 }),
+    toggleBold: editor.isActive('bold'),
+    toggleItalic: editor.isActive('italic'),
+    toggleBulletList: editor.isActive('bulletList'),
+    toggleOrderedList: editor.isActive('orderedList'),
+    toggleBlockquote: editor.isActive('blockquote'),
+    link: editor.isActive('link') || isImageSelected() && Boolean(editor.state.selection.node.attrs.href),
+    normalText: editor.isActive('paragraph', { paragraphClass: '' }),
+  };
+  document.querySelectorAll('[data-command]').forEach(button => {
+    const active = activeCommands[button.dataset.command] === true;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const paragraph = editor.getAttributes('paragraph').paragraphClass || '';
+  document.querySelector('#paragraph-style').value = paragraph;
 }
 
 function isInTable() {
@@ -880,6 +1026,97 @@ function displayApprovedHtml(html) {
 displayApprovedHtml(document.querySelector('#clean-output').textContent);
 updatePreview(editor.getHTML());
 markSaved();
+
+const findDialog = document.querySelector('#find-replace-dialog');
+document.querySelector('#find-replace-open').addEventListener('click', () => {
+  findDialog.classList.remove('d-none');
+  document.querySelector('#find-text').focus();
+});
+document.querySelector('#find-replace-cancel').addEventListener('click', closeFindReplace);
+document.querySelector('#find-next').addEventListener('click', findNext);
+document.querySelector('#replace-current').addEventListener('click', replaceCurrent);
+document.querySelector('#replace-all').addEventListener('click', replaceAll);
+
+function closeFindReplace() {
+  findDialog.classList.add('d-none');
+}
+
+function findOptions() {
+  return {
+    query: document.querySelector('#find-text').value,
+    caseSensitive: document.querySelector('#find-case-sensitive').checked,
+  };
+}
+
+function findNext(from = editor.state.selection.to) {
+  const { query, caseSensitive } = findOptions();
+  if (!query) return false;
+  const text = editor.state.doc.textContent;
+  const haystack = caseSensitive ? text : text.toLocaleLowerCase();
+  const needle = caseSensitive ? query : query.toLocaleLowerCase();
+  let index = haystack.indexOf(needle, from);
+  if (index < 0 && from > 0) index = haystack.indexOf(needle);
+  if (index < 0) {
+    showStatus('No matching text found.', true);
+    return false;
+  }
+  // Map document text offset to a text selection over matching document positions.
+  let offset = 0;
+  let start = 1;
+  let end = text.length + 1;
+  editor.state.doc.descendants((node, position) => {
+    if (!node.isText) return;
+    const nextOffset = offset + node.text.length;
+    if (index >= offset && index < nextOffset) start = position + index - offset;
+    const matchEnd = index + query.length;
+    if (matchEnd > offset && matchEnd <= nextOffset) end = position + matchEnd - offset;
+    offset = nextOffset;
+  });
+  editor.view.dispatch(editor.state.tr.setSelection(
+    editor.state.selection.constructor.create(editor.state.doc, start, end)
+  ).scrollIntoView());
+  return true;
+}
+
+function replaceCurrent() {
+  const selection = editor.state.selection;
+  const query = document.querySelector('#find-text').value;
+  if (selection.empty || !query) return;
+  editor.chain().focus().insertContentAt(
+    { from: selection.from, to: selection.to },
+    document.querySelector('#replace-text').value
+  ).run();
+  findNext(selection.from + document.querySelector('#replace-text').value.length);
+}
+
+function replaceAll() {
+  const { query, caseSensitive } = findOptions();
+  if (!query) return;
+  const flags = caseSensitive ? 'g' : 'gi';
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const expression = new RegExp(escaped, flags);
+  const replacements = [];
+  editor.state.doc.descendants((node, position) => {
+    if (!node.isText) return;
+    expression.lastIndex = 0;
+    for (const match of node.text.matchAll(expression)) {
+      replacements.push({
+        from: position + match.index,
+        to: position + match.index + match[0].length,
+      });
+    }
+  });
+  if (!replacements.length) {
+    showStatus('No matching text found.', true);
+    return;
+  }
+  const transaction = editor.state.tr;
+  replacements.reverse().forEach(({ from, to }) => {
+    transaction.insertText(document.querySelector('#replace-text').value, from, to);
+  });
+  editor.view.dispatch(transaction);
+  showStatus(`${replacements.length} replacement(s) made.`);
+}
 
 function cleanSpacing(announce = true) {
   const container = document.createElement('div');

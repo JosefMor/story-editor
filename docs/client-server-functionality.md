@@ -1,1 +1,0 @@
-# browser / server functionality solution and distribution

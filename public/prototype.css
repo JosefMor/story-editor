@@ -12,6 +12,10 @@
     background: #91c2f3;
 }
 
+#story-editor-app {
+    --story-editor-page-background: #91c2f3;
+}
+
 #story-editor-app .btn-outline-secondary {
     color: #fff;
     background-color: #5c6770;
@@ -72,8 +76,48 @@
     z-index: 10;
     top: 0;
     padding: .5rem 0;
-    background: #f8f9fa;
+    background: var(--story-editor-page-background);
     border-bottom: 1px solid #dee2e6;
+}
+
+.editor-command-grid {
+    display: grid;
+    gap: .4rem;
+}
+
+.editor-command-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    align-items: center;
+}
+
+.editor-command-row .btn {
+    flex: 0 0 auto;
+}
+
+.paragraph-template-select {
+    width: min(15rem, 100%);
+}
+
+.google-doc-import-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: .5rem;
+    align-items: stretch;
+}
+
+.google-doc-import-row .form-control {
+    min-width: 0;
+}
+
+.google-doc-import-row .btn {
+    flex: 0 0 auto;
+}
+
+#image-controls,
+#table-controls {
+    background: var(--story-editor-page-background) !important;
 }
 
 .save-bar {
@@ -158,6 +202,32 @@
     object-fit: contain;
 }
 
+.paragraph-style-select {
+    width: auto;
+}
+
+.find-replace-dialog {
+    position: fixed;
+    z-index: 1100;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, .65);
+}
+
+.find-replace-dialog.d-none {
+    display: none !important;
+}
+
+.find-replace-dialog-content {
+    width: min(560px, 100%);
+    padding: 1rem;
+    background: #fff;
+    border-radius: .25rem;
+}
+
 .image-controls {
     display: flex;
     flex-wrap: wrap;
@@ -240,6 +310,21 @@
     width: 100%;
     margin: 1rem 0;
     border-collapse: collapse;
+}
+
+.story-editor-content .story-youtube,
+#html-preview .story-youtube {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    border: 0;
+}
+
+.story-editor-content .story-audio,
+#html-preview .story-audio {
+    display: block;
+    width: 100%;
+    margin: 1rem 0;
 }
 
 .story-editor-content table.story-table-auto,

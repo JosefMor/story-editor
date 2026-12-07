@@ -6,11 +6,11 @@ final class HtmlSanitizer
 {
     private const ALLOWED_ELEMENTS = [
         'p', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
-        'strong', 'em', 'br', 'a', 'img', 'table', 'thead', 'tbody',
-        'tr', 'th', 'td', 'div', 'figure', 'figcaption',
+        'strong', 'em', 'br', 'hr', 'a', 'img', 'table', 'thead', 'tbody',
+        'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'audio', 'iframe',
     ];
     private const REMOVED_WITH_CONTENT = [
-        'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+        'script', 'style', 'object', 'embed', 'svg', 'math',
         'template', 'noscript',
     ];
 
@@ -99,6 +99,31 @@ final class HtmlSanitizer
                 $allowed['href'] = $href;
                 $allowed['rel'] = 'noopener noreferrer nofollow';
             }
+        } elseif ($tag === 'iframe') {
+            $source = self::youtubeEmbedUrl($element->getAttribute('src'));
+            if ($source !== null) {
+                $allowed['src'] = $source;
+                $allowed['width'] = '560';
+                $allowed['height'] = '315';
+                $allowed['allowfullscreen'] = '';
+                $allowed['loading'] = 'lazy';
+                $allowed['referrerpolicy'] = 'strict-origin-when-cross-origin';
+                $allowed['title'] = 'YouTube video';
+                $allowed['class'] = 'story-youtube';
+            }
+        } elseif ($tag === 'audio') {
+            $source = self::remoteAudioUrl($element->getAttribute('src'));
+            if ($source !== null) {
+                $allowed['src'] = $source;
+                $allowed['controls'] = '';
+                $allowed['preload'] = 'metadata';
+                $allowed['class'] = 'story-audio';
+            }
+        } elseif ($tag === 'p') {
+            $paragraphClass = strtolower($element->getAttribute('class'));
+            if (in_array($paragraphClass, ['lead', 'note', 'quote', 'caption'], true)) {
+                $allowed['class'] = $paragraphClass;
+            }
         } elseif ($tag === 'img') {
             $source = trim($element->getAttribute('src'));
             $normalizedSource = self::normalizeLocalImageSource($source, $localUploadUrls);
@@ -139,10 +164,12 @@ final class HtmlSanitizer
             }
         } elseif ($tag === 'div') {
             $columns = (int) $element->getAttribute('data-columns');
-            if ($element->hasAttribute('data-image-gallery') && in_array($columns, [2, 3], true)) {
+            if ($element->hasAttribute('data-image-gallery') && in_array($columns, [2, 3, 4], true)) {
                 $allowed['data-image-gallery'] = '';
                 $allowed['data-columns'] = (string) $columns;
                 $allowed['class'] = "image-gallery image-gallery-{$columns}";
+            } elseif ($element->hasAttribute('data-youtube-video')) {
+                $allowed['data-youtube-video'] = '';
             }
         }
 
@@ -155,7 +182,14 @@ final class HtmlSanitizer
         if ($tag === 'img' && !isset($allowed['src'])) {
             $element->parentNode?->removeChild($element);
         }
-        if ($tag === 'div' && !isset($allowed['data-image-gallery'])) {
+        if (in_array($tag, ['iframe', 'audio'], true) && !isset($allowed['src'])) {
+            $element->parentNode?->removeChild($element);
+        }
+        if (
+            $tag === 'div'
+            && !isset($allowed['data-image-gallery'])
+            && !isset($allowed['data-youtube-video'])
+        ) {
             while ($element->firstChild !== null) {
                 $element->parentNode?->insertBefore($element->firstChild, $element);
             }
@@ -182,6 +216,40 @@ final class HtmlSanitizer
         }
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
         return $scheme === '' || in_array($scheme, ['http', 'https', 'mailto'], true);
+    }
+
+    private static function youtubeEmbedUrl(string $url): ?string
+    {
+        $parts = parse_url(trim($url));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+        if (
+            ($parts['scheme'] ?? '') !== 'https'
+            || !in_array($host, [
+                'www.youtube.com',
+                'youtube.com',
+                'www.youtube-nocookie.com',
+                'youtube-nocookie.com',
+            ], true)
+            || !str_starts_with($path, '/embed/')
+        ) {
+            return null;
+        }
+        return trim($url);
+    }
+
+    private static function remoteAudioUrl(string $url): ?string
+    {
+        $parts = parse_url(trim($url));
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+        if (
+            !in_array($scheme, ['http', 'https'], true)
+            || preg_match('/\.(?:mp3|ogg|oga|wav|m4a|aac)\z/iD', $path) !== 1
+        ) {
+            return null;
+        }
+        return trim($url);
     }
 
     /**

@@ -1,0 +1,41 @@
+.story-editor-content p.lead,
+#html-preview p.lead {
+    font-size: 1.25em;
+    line-height: 1.5;
+}
+
+.story-editor-content p.note,
+#html-preview p.note {
+    padding-left: .75em;
+    border-left: 4px solid #999;
+}
+
+.story-editor-content p.quote,
+#html-preview p.quote {
+    margin-inline: 2em;
+    font-style: italic;
+}
+
+.story-editor-content p.caption,
+#html-preview p.caption {
+    color: #666;
+    font-size: .85em;
+}
+
+.story-editor-content p,
+#html-preview p {
+    orphans: 2;
+    widows: 2;
+    text-wrap: pretty;
+}
+
+.story-editor-content.show-invisibles .ProseMirror p:empty::after,
+.story-editor-content.show-invisibles .ProseMirror p br::before {
+    color: #0d6efd;
+    content: "¶";
+}
+
+.story-editor-content.show-invisibles .ProseMirror [data-invisible-space]::before {
+    color: #0d6efd;
+    content: "·";
+}

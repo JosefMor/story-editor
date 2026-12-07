@@ -43,6 +43,7 @@ if ($fileName !== '') {
     <link rel="stylesheet" href="<?= htmlspecialchars($url('bootstrap.min.css?v=5'), ENT_QUOTES, 'UTF-8') ?>">
     <?php include __DIR__ . '/../templates/bcz-publish-styles.html'; ?>
     <link rel="stylesheet" href="<?= htmlspecialchars($url('prototype.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($url('paragrapheditor.css?v=1'), ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="<?= htmlspecialchars($url('editor.bundle.css?v=10'), ENT_QUOTES, 'UTF-8') ?>">
     <meta name="story-editor-base-path" content="<?= htmlspecialchars($appConfig['base_path'], ENT_QUOTES, 'UTF-8') ?>">
     <meta name="story-editor-uploads-url" content="<?= htmlspecialchars($appConfig['uploads_url'], ENT_QUOTES, 'UTF-8') ?>">
@@ -87,7 +88,7 @@ if ($fileName !== '') {
             </div>
             <div class="mt-2">
                 <label for="google-doc-url">Import published or accessible Google Docs URL</label>
-                <div class="d-flex gap-2">
+                <div class="google-doc-import-row">
                     <input id="google-doc-url" class="form-control" type="url" placeholder="https://docs.google.com/document/d/…">
                     <button id="google-doc-import" type="button" class="btn btn-outline-secondary">Import URL</button>
                 </div>
@@ -95,37 +96,35 @@ if ($fileName !== '') {
         </div>
 
         <div class="editor-controls">
-        <div class="toolbar btn-toolbar mb-2" role="toolbar" aria-label="Story formatting">
-            <div class="btn-group me-2">
+        <div class="editor-command-grid" role="toolbar" aria-label="Story formatting">
+            <div class="editor-command-row">
                 <button type="button" class="btn btn-outline-secondary" data-command="heading2">H2</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="heading3">H3</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="toggleBold">Bold</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="toggleItalic">Italic</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="normalText">Normal</button>
-                <button id="history-undo" type="button" class="btn btn-outline-secondary" title="Undo the last editor change">Undo</button>
-            </div>
-            <div class="btn-group">
                 <button type="button" class="btn btn-outline-secondary" data-command="toggleBulletList">Bullets</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="toggleOrderedList">Numbers</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="setHorizontalRule">Rule</button>
+            </div>
+            <div class="editor-command-row">
                 <button type="button" class="btn btn-outline-secondary" data-command="toggleBlockquote">Quote</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="link">Link</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="image">Image</button>
                 <button type="button" class="btn btn-outline-secondary" data-command="insertTable">Table</button>
-                <button type="button" class="btn btn-outline-secondary" data-command="toggleHtml">HTML</button>
-                <button type="button" class="btn btn-outline-secondary" data-command="cleanSpacing">Clean spacing</button>
-                <button type="button" class="btn btn-outline-secondary" data-command="undoReload">Undo/Reload</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="youtube">YouTube</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="audio">Audio</button>
+                <button id="history-undo" type="button" class="btn btn-outline-secondary ms-auto" title="Undo the last editor change">Undo</button>
             </div>
-        </div>
-
-        <div class="save-bar">
-            <button class="btn btn-primary" type="submit">Save sanitized HTML</button>
-        </div>
-        </div>
-
-        <div class="mb-3">
-            <label for="paragraph-template">Paragraph template</label>
-            <div class="d-flex">
-                <select id="paragraph-template" class="form-select me-2">
+            <div class="editor-command-row">
+                <select id="paragraph-style" class="form-select paragraph-style-select" aria-label="Paragraph style">
+                    <option value="">Normal paragraph</option>
+                    <option value="lead">Lead paragraph</option>
+                    <option value="note">Note paragraph</option>
+                    <option value="quote">Quote paragraph</option>
+                    <option value="caption">Caption paragraph</option>
+                </select>
+                <select id="paragraph-template" class="form-select paragraph-template-select" aria-label="Paragraph template">
                     <option value="">Choose a template...</option>
                     <?php foreach ($paragraphTemplates as $name => $template): ?>
                         <option value="<?= htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
@@ -133,8 +132,17 @@ if ($fileName !== '') {
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <button id="insert-template" type="button" class="btn btn-outline-secondary">Insert</button>
+                <button id="insert-template" type="button" class="btn btn-sm btn-outline-secondary" title="Insert paragraph template">&gt;</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="cleanSpacing">Clean spacing</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="toggleHtml">HTML</button>
             </div>
+            <div class="editor-command-row">
+                <button id="find-replace-open" type="button" class="btn btn-outline-secondary">Find / Replace</button>
+                <button id="toggle-invisibles" type="button" class="btn btn-outline-secondary">Invisibles</button>
+                <button type="button" class="btn btn-outline-secondary" data-command="undoReload">Undo/Reload</button>
+                <button class="btn btn-primary ms-auto" type="submit">Save sanitized HTML</button>
+            </div>
+        </div>
         </div>
 
         <div id="image-controls" class="image-controls alert alert-light border d-none">
@@ -144,8 +152,28 @@ if ($fileName !== '') {
             <button id="image-caption" type="button" class="btn btn-sm btn-outline-secondary">Toggle caption</button>
             <button id="gallery-2" type="button" class="btn btn-sm btn-outline-secondary">Gallery 2</button>
             <button id="gallery-3" type="button" class="btn btn-sm btn-outline-secondary">Gallery 3</button>
+            <button id="gallery-4" type="button" class="btn btn-sm btn-outline-secondary">Gallery 4</button>
             <button id="image-crop" type="button" class="btn btn-sm btn-outline-secondary">Crop</button>
             <button id="image-delete" type="button" class="btn btn-sm btn-outline-danger">Delete</button>
+        </div>
+        <div id="find-replace-dialog" class="find-replace-dialog d-none" role="dialog" aria-modal="true" aria-labelledby="find-replace-title">
+            <div class="find-replace-dialog-content">
+                <h2 id="find-replace-title" class="h4">Find and replace</h2>
+                <label for="find-text">Find</label>
+                <input id="find-text" class="form-control mb-2" autocomplete="off">
+                <label for="replace-text">Replace with</label>
+                <input id="replace-text" class="form-control mb-3" autocomplete="off">
+                <div class="form-check mb-3">
+                    <input id="find-case-sensitive" class="form-check-input" type="checkbox">
+                    <label class="form-check-label" for="find-case-sensitive">Match case</label>
+                </div>
+                <div class="d-flex flex-wrap justify-content-end gap-2">
+                    <button id="find-replace-cancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+                    <button id="find-next" type="button" class="btn btn-outline-secondary">Find next</button>
+                    <button id="replace-current" type="button" class="btn btn-outline-secondary">Replace</button>
+                    <button id="replace-all" type="button" class="btn btn-primary">Replace all</button>
+                </div>
+            </div>
         </div>
 
         <div id="table-controls" class="table-controls alert alert-light border d-none">
